@@ -1,0 +1,146 @@
+# Development
+
+This page explains how IconKit is organized, how to check a change against the
+system, and which rules of the system’s renderer it follows.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `Sources/IconKit` | The Swift library |
+| `Sources/IconKit/Pane.swift` | IconKit’s glass over a picture, drawn live |
+| `Sources/IconKit/Look.swift` | The measured numbers |
+| `Sources/IconKit/Shaders.metal` | The Metal shaders |
+| `Sources/icon-compare` | A tool that compares IconKit with the system |
+| `Sources/icon-reference` | A tool that writes reference pictures for the web version |
+| `look.json` | The measured numbers, for other platforms |
+| `web/src` | The web version, in TypeScript |
+| `web/src/shaders.ts`, `web/src/stackShaders.ts` | The WebGPU shaders |
+| `Demo` | The demo app for iPhone, iPad and Mac. It uses the icons and photos in `web/demo` |
+| `web/demo` | The web demo, with its example icons and background photos |
+| `web/tools` | Tools that build, serve and compare the web version |
+
+The Swift and web versions have to stay the same. When you change
+`Shaders.metal`, make the same change in the WebGPU shaders. When you change
+`Look.swift`, write `look.json` again:
+
+```bash
+swift run -c release icon-reference --look look.json
+```
+
+## Compare IconKit with the system
+
+`icon-compare` draws icons, has the system’s renderer draw them through
+[Vitro](https://github.com/jhao941/Vitro), and prints the average difference. In
+the output folder, it saves IconKit’s picture, the system’s, and the difference
+enlarged eight times.
+
+```bash
+swift run -c release icon-compare --vitro <path to the Vitro executable> --out <folder> <icon>…
+```
+
+Vitro and `ictool` write 8-bit PNG files. At sizes under about 150 pixels, these
+are up to 2% too dark, which is more than the differences you want to see. The
+numbers in [Measurements](Measurements.md) were taken with a version of Vitro
+changed to write 16-bit pictures. With the usual version, compare at 256
+pixels or more.
+
+To compare the closed layers of an `IconStack` with the flat icon instead, use
+`--layers`. This doesn’t need Vitro.
+
+## Compare the web version with the Swift version
+
+1. Write the reference pictures. For the icons that you name after `--more`,
+   the tool also draws other light, other backgrounds and other angles.
+
+   ```bash
+   swift run -c release icon-reference <folder>/pictures --more <name>,<name> <icon>…
+   ```
+
+2. Copy the same icons to `<folder>/icons`.
+3. In the `web` folder, run the comparison. It uses Chrome.
+
+   ```bash
+   node tools/compare.mjs <folder>
+   ```
+
+To check the types in the web version, install TypeScript and run `tsc -p .` in
+the `web` folder.
+
+## Rules of the system’s renderer
+
+These rules were measured on pictures and aren’t documented by Apple.
+
+**Size.** The system draws small icons with different light than large ones. The look
+changes at 256, 60 and 25 pixels. It depends on the number of pixels, not
+points: 60 points at 3× give the same picture as 180 points at 1×. This was
+measured on exported pictures, not on the Home Screen.
+
+**Blend modes.** All ten modes of Icon Composer were checked with charts of 64 colors,
+for layers and for groups. Beyond the usual formulas:
+
+- Soft Light limits its result to sRGB.
+- Plus Darker and Plus Lighter add coverage as well as color, except for a bitmap
+  image with a fill.
+- In Clear and Tinted, shadows and dark edges are blended with the same formulas.
+- A shadow in the color of the layer is multiplied with what’s below it. If the
+  background of the icon is dark (a lightness of 0.2 or less), it’s placed over
+  it instead.
+
+**The dark line around glass.** The icon renderer doesn’t draw this line. It belongs to
+the Liquid Glass below the icons on the Home Screen, and was measured on that glass
+in iOS 27.3. `IconView` draws it for `.picture`.
+
+- It lies outside the shape, has a hard edge and the same color across its width. It’s
+  0.5 points wide on icons of every size, measured from 32 to 320 points (`Look.line`).
+  When the glass is scaled, the line is scaled with it.
+- Its strength is the square of the sine of the angle between the light and the
+  direction in which the edge faces. With light from the top, it’s strongest at the
+  left and right, and gone at the top and bottom.
+- Its color comes from what’s behind it, by the formula in `Look.lineColor`. There’s
+  one set of numbers for light glass, one for dark glass and one for light glass with
+  a tint, which has the same line whatever its color.
+
+**Fading between appearances.** `IconView` keeps the animation of the change until the new
+picture is drawn, then puts the new icon over the old one and fades it in. The old one
+stays whole until the new one is, or the background would show through both. A change
+during a fade adds a third icon on top.
+
+- Icons on the system’s glass are half clear, so they can’t cover each other, and
+  Core Animation cuts highlights at white where it fades such a picture. IconKit mixes
+  the two pictures itself, for each frame.
+- SwiftUI doesn’t animate the glass from one look to another, so there are two pieces of
+  glass during the fade. The upper one also shows the lower one. The order and the
+  opacity that come closest to an exact mix differ between macOS and iOS.
+- The old icon is removed when the new one is opaque on the screen. The completion of
+  an animation in SwiftUI sometimes comes too early for that.
+
+**Glass in one group.** Where two pieces of glass in the same group overlap, the front
+one hides the one behind it. Glass in different groups shows through.
+
+**SVG files.** The system ignores `display`, `visibility`, `clip-rule` and blend modes in
+SVG files, and so does IconKit.
+
+**Icons in Settings.** An icon made of a symbol and a color has one piece of glass on
+an automatic gradient.
+
+- The symbol has the weight Regular, unless `weight` says otherwise, and the scale
+  Medium, at every size of the icon. The system uses about the scale Small for
+  symbols that Apple hasn’t placed by hand, which makes thin outlines thicker.
+- The visual center of the symbol is in the middle of the icon: across, the middle
+  of its alignment rectangle; down, the middle of the capital letters beside it.
+- Below 48 points, the symbol has no highlights and a translucency of 0.1 instead
+  of 0.3. It keeps its shadow.
+- Up to 26 points, most symbols are about 5% larger, and up to 20 points about 15%.
+- In Dark, the symbol takes the color of the background, unless the background is
+  white or black. In Clear, the symbol is white.
+- The system makes 8-bit pictures of these icons without HDR, and white is a little
+  darker in them (0.973).
+
+Apple sets the size and position of some 650 symbols by hand. `Look.symbolSize` and
+`Look.symbolShift` are formulas that come close to them. Don’t add Apple’s table to
+this repository.
+
+**Highlights.** Highlights are up to 1.2 times as bright as white. In iOS 26, macOS 26 or
+later, `IconView` shows them on HDR displays; to turn this off, use
+`.allowedDynamicRange(.standard)`. Earlier versions limit them to white.

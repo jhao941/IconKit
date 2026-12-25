@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>IconKit</title>
+<meta name="description" content="IconKit renders Icon Composer documents with Liquid Glass in the browser.">
+<meta name="theme-color" content="#ebbab6">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+
+<main id="stage">
+  <canvas id="wall" aria-hidden="true"></canvas>
+  <canvas id="icon" role="img" tabindex="0"></canvas>
+  <canvas id="space" role="img"></canvas>
+  <img id="still" alt="One icon in Default, Dark, Clear Light, Clear Dark, Tinted Light and Tinted Dark" hidden>
+</main>
+
+<header>
+  <h1>IconKit</h1>
+  <a href="https://github.com/jhao941/IconKit">GitHub</a>
+</header>
+
+<p id="said" role="status"></p>
+
+<section id="panel" aria-label="Controls" hidden>
+  <div id="rows">
+    <div class="pick" id="icons" role="radiogroup" aria-label="Icon"></div>
+    <button id="add" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Open…</span></button>
+    <div class="pick" id="looks" role="radiogroup" aria-label="Appearance"></div>
+  </div>
+  <div id="bar">
+    <div id="lit">
+      <span id="light-name">Light<span class="long"> Angle</span></span>
+      <div class="capsule" title="Double-click the dial to reset">
+        <div id="dial" role="slider" tabindex="0" aria-label="Light Angle" aria-valuemin="0" aria-valuemax="359"></div>
+        <input id="angle" type="text" inputmode="numeric" maxlength="7" autocomplete="off" spellcheck="false" aria-label="Light angle in degrees">
+      </div>
+    </div>
+    <div class="segments" id="view" role="radiogroup" aria-label="View">
+      <label title="Show the finished icon"><input type="radio" name="view" value="2d" checked><span>2D</span></label>
+      <label title="Show layers in 3D"><input type="radio" name="view" value="3d"><span>3D</span></label>
+    </div>
+    <button id="more" type="button" aria-expanded="false" aria-controls="fold">Options<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button>
+  </div>
+  <div id="fold" inert><div><div id="extra">
+    <div class="row in2d"><span class="name" id="wall-name">Background</span><span id="walls" role="radiogroup" aria-labelledby="wall-name"></span><button id="paper" type="button" aria-label="Choose Picture…" title="Choose your own picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input id="picture" type="file" accept="image/*" hidden></div>
+    <label class="row in3d"><span class="name">Layer Spacing</span><input id="open" type="range" min="0" max="100" value="100"><output id="open-said"></output></label>
+    <label class="row"><span class="name">Icon Size</span><input id="size" type="range" min="24" max="512" value="320"><output id="size-said"></output></label>
+    <label class="row tinted"><span class="name">Tint Color</span><input id="tint" type="color" value="#2f7bff"></label>
+    <label class="row tinted"><span class="name">Tint Strength</span><input id="strength" type="range" min="0" max="100" value="60"><output id="strength-said"></output></label>
+    <label class="row in3d" title="Add a bright rim to all layers that reach the edge"><span class="name">Rim on Layers</span><input id="rims" type="checkbox" role="switch" checked></label>
+    <label class="row in3d" title="Show glass through other glass in front of it"><span class="name">Glass Through Glass</span><input id="through" type="checkbox" role="switch" checked></label>
+    <label class="row" id="bright" title="Show highlights brighter than white"><span class="name">HDR Highlights</span><input id="hdr" type="checkbox" role="switch"></label>
+  </div></div></div>
+</section>
+
+<dialog id="opener" aria-labelledby="opener-title">
+  <h2 id="opener-title">Open an Icon</h2>
+  <p>Choose an Icon Composer document (.icon) or a ZIP file that contains one.<span class="mouse"> You can also drag it onto this page.</span></p>
+  <p class="quiet">Icons stay on this device and aren’t uploaded.</p>
+  <div class="choices">
+    <button id="close" type="button">Cancel</button>
+    <button id="folder-button" type="button">Choose Folder…</button>
+    <button id="file-button" type="button" class="main" autofocus>Choose File…</button>
+  </div>
+  <input id="folder" type="file" webkitdirectory hidden><input id="file" type="file" accept=".icon,.zip,application/zip" hidden>
+</dialog>
+
+<script type="module" src="demo.js"></script>
+</html>

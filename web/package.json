@@ -1,0 +1,17 @@
+{
+  "name": "iconkit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Draws Icon Composer documents (.icon) with WebGPU",
+  "type": "module",
+  "exports": { ".": { "types": "./src/index.ts", "default": "./dist/index.js" } },
+  "sideEffects": false,
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "check": "tsc -p .",
+    "demo": "node tools/serve.mjs",
+    "site": "node tools/site.mjs",
+    "still": "node tools/still.mjs",
+    "compare": "node tools/compare.mjs"
+  }
+}
