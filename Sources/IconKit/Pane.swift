@@ -31,10 +31,17 @@ struct PaneScene: Equatable {
     }
 }
 
+/// Draws just before Core Animation takes the changes to the screen, once for all of them: of two pictures shown at the same time, only the
+/// first would be seen, and SwiftUI may tell of a new light before it does of another icon.
+private final class PaneLayer: CAMetalLayer {
+    var draw: (@MainActor () -> Void)?
+    override func display() { MainActor.assumeIsolated { draw?() } }
+}
+
 /// The view behind it: a Metal layer, drawn as SwiftUI moves it, so that what its glass shows never lags behind. The layer reaches a
 /// little past the view, as the dark line lies around the icon.
 @MainActor final class PaneView: PlatformView {
-    private let metal = CAMetalLayer()
+    private let metal = PaneLayer()
     private var scene: PaneScene?
     private var icon: (key: PaneStore.Icon, flat: IconRenderer.Flat)?, photo: (key: PaneStore.Photo, texture: MTLTexture)?
     /// While the light turns: what the icon is lit anew from.
@@ -54,7 +61,7 @@ struct PaneScene: Equatable {
         if icon?.key.shape != wanted.shape { parts = nil }
         if icon?.key != wanted, let known = PaneStore.shared.known(wanted) { icon = (wanted, known) }
         if photo?.key != seen, let known = PaneStore.shared.known(seen) { photo = (seen, known) }
-        draw()
+        metal.setNeedsDisplay()
         if parts != nil { if turned { settle() } } else if icon?.key != wanted, !getsIcon { getIcon() }
         if photo?.key != seen, !getsPhoto { getPhoto() }
     }
@@ -69,7 +76,7 @@ struct PaneScene: Equatable {
                 guard let flat, let now = self.scene.map(PaneStore.Icon.init) else { break }
                 if icon?.key != now { icon = (wanted, flat) }
                 if now.shape == wanted.shape { self.parts = parts }
-                draw()
+                metal.setNeedsDisplay()
             }
             getsIcon = false
             if parts != nil { settle() }
@@ -102,7 +109,7 @@ struct PaneScene: Equatable {
                 }
                 guard let made = await PaneStore.shared.make(wanted) else { break }
                 photo = (wanted, made)
-                draw()
+                metal.setNeedsDisplay()
             }
             getsPhoto = false
         }
@@ -134,6 +141,7 @@ struct PaneScene: Equatable {
         metal.pixelFormat = .rgba16Float; metal.framebufferOnly = false; metal.isOpaque = false
         metal.colorspace = Colors.extendedP3
         metal.presentsWithTransaction = true
+        metal.draw = { [weak self] in self?.draw() }
         if #available(iOS 26, macOS 26, *) { metal.contentsHeadroom = 1.2; metal.toneMapMode = .never }   // (as `Bright`)
     }
 
