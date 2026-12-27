@@ -5,6 +5,7 @@ import SwiftUI
 ///     IconView(url).frame(width: 60, height: 60)
 ///     IconView(url, appearance: .tintedDark, tint: .green.opacity(0.6))
 ///     IconView(url, light: turned ? .degrees(180) : .zero).animation(.smooth, value: turned)
+///     IconView(url, generation: .ios26)
 ///     IconView(SymbolIcon("wifi", on: .blue))
 ///
 /// It is drawn beside the main thread, and again only when something it shows changes. The document is taken as it was first read. Another
@@ -33,11 +34,12 @@ public struct IconView: View, Animatable {
     /// The latest on our own glass: it stays as it is there while something else takes its place.
     @State private var latest: PaneScene?
 
-    /// `appearance`: nil follows the app, Default or Dark. `tint`: Tinted's colour, its opacity how strong it is. `light`: where the
-    /// light comes from, clockwise from the top. `lineAroundGlass`: whether IconKit's glass (`.picture`) has a thin dark line around it, as
+    /// `appearance`: nil follows the app, Default or Dark. `generation`: the look of iOS 26 or the one since; of the older, `ground` other than
+    /// `.plate` is only close so far. `tint`: Tinted's colour, its opacity how strong it is. `light`: where the light comes from, clockwise from
+    /// the top; nil: as that look has it. `lineAroundGlass`: whether IconKit's glass (`.picture`) has a thin dark line around it, as
     /// icons on the Home Screen have; it lies just outside the view, and is strongest at the sides that the light doesn't face.
-    public init(_ icon: URL, appearance: Appearance? = nil, tint: Color? = nil, light: Angle = .zero, on ground: Ground = .plate, lineAroundGlass: Bool = true) {
-        self.init(.file(icon), appearance, tint, light, ground, lineAroundGlass)
+    public init(_ icon: URL, appearance: Appearance? = nil, generation: Generation = .ios27, tint: Color? = nil, light: Angle? = nil, on ground: Ground = .plate, lineAroundGlass: Bool = true) {
+        self.init(.file(icon, generation), appearance, tint, light ?? .radians(generation.light), ground, lineAroundGlass)
     }
     /// An SF Symbol on a colour, as in Settings.
     public init(_ icon: SymbolIcon, appearance: Appearance? = nil, tint: Color? = nil, light: Angle = .zero, on ground: Ground = .plate, lineAroundGlass: Bool = true) {
@@ -235,6 +237,8 @@ private struct Bright {
         CATransaction.begin(); defer { CATransaction.commit() }
         CATransaction.setDisableActions(true)
         layer.preferredDynamicRange = range
+        // (Generation 26's pictures don't say that they get brighter than white, see `IconRenderer`.)
+        let picture = picture.contentHeadroom > 1 ? picture : CGImageCreateCopyWithContentHeadroom(Float(Look.oldHeadroom), picture) ?? picture
         layer.contentsHeadroom = CGFloat(picture.contentHeadroom)
         layer.toneMapMode = .never   // (where the screen has no room above white they are cut, the rest stays as it is)
         layer.contents = picture
@@ -257,7 +261,7 @@ extension Bright: UIViewRepresentable {
 
 /// What a view shows an icon of.
 enum Subject: Hashable, Sendable {
-    case file(URL), symbol(SymbolIcon)
+    case file(URL, Generation = .ios27), symbol(SymbolIcon)
 
     /// The size it looks the same as at `side` points. nil: it doesn't go by that, or it is large.
     func step(_ side: Double) -> Double? {
@@ -266,7 +270,7 @@ enum Subject: Hashable, Sendable {
     }
     func document(_ appearance: Appearance, points: Double? = nil) throws -> IconDocument {
         switch self {
-        case .file(let url): try IconDocument(contentsOf: url, appearance: appearance)
+        case .file(let url, let look): try IconDocument(contentsOf: url, appearance: appearance, generation: look)
         case .symbol(let icon): IconDocument(icon, appearance: appearance, points: points)
         }
     }

@@ -61,6 +61,20 @@ public enum Look {
     static let darkGround = 0.2005
     static let neutralShadow = 0.375, colorShadow = 0.75, colorShadowBrightness = 0.75
 
+    // ---- Generation 26 (all else above is 27's; what the two share is only there). The light on its edges is in the shaders.
+
+    /// Its shadows are whole, not rings, and lie to the lower right whatever the light, as far down as to the right. They take away from what
+    /// they fall on: at full strength this much of what their colour isn't.
+    static let oldShadowOffset = 16.0, oldShadowSigma = 21.2, oldShadowReach = 2.48, oldNeutralShadow = 0.1, oldColorShadow = 0.5
+    /// How far the light in a layer's glass reaches in from its edge, and how far its glass lets through something else there than further in.
+    static let oldGlow = 130.0, oldClearEdge = 27.5
+    /// The highlights' strength on a background as light as white.
+    static let oldPale = 0.62
+    /// The brightest highlights, where white is 1. (1.896 in the system's pictures of 17 icons.)
+    static let oldHeadroom = 1.9
+    /// A light on what Clear and Tinted lie on, which fades from this at the top to 0.
+    static func oldPlateLight(_ a: Appearance) -> Double { a == .clearLight ? 0.1 : a == .clearDark ? 0.12 : 0.15 }
+
     // ---- Clear and Tinted
 
     /// How white a white layer's veil is. Tinted Dark has none, but a light on its plate that fades from this at the top to 0.

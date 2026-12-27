@@ -117,6 +117,8 @@ struct PaneScene: Equatable {
         if #available(iOS 26, macOS 26, *) {
             let range: CALayer.DynamicRange = !flat.highDynamicRange ? .standard : scene.range == .high ? .high : scene.range == .constrainedHigh ? .constrainedHigh : .standard
             if metal.preferredDynamicRange != range { metal.preferredDynamicRange = range }
+            let brightest = flat.generation == .ios26 ? Look.oldHeadroom : 1.2
+            if metal.contentsHeadroom != brightest { metal.contentsHeadroom = brightest }
         }
         guard let screen = metal.nextDrawable() else { return }
         let whole = SIMD2(Double(photo.width), Double(photo.height)), from = SIMD2(scene.place.minX, scene.place.minY) * whole, step = SIMD2(scene.place.width, scene.place.height) * whole / Double(flat.pixels)

@@ -47,28 +47,28 @@ struct Artwork {
     }
     static func extent(_ l: IconDocument.Layer, in g: IconDocument.Group) -> CGRect? { symbol(l, in: g, 512)?.1 ?? l.image.flatMap(Source.of).map { extent($0, frame($0, l, in: g)) } }
 
-    init?(_ l: IconDocument.Layer, in g: IconDocument.Group, pixels n: Int, grey: Bool) {
+    init?(_ l: IconDocument.Layer, in g: IconDocument.Group, pixels n: Int, grey: Bool, look: Generation = .ios27) {
         let symbol = Self.symbol(l, in: g, n), source = l.symbol == nil ? l.image.flatMap(Source.of) : nil
         guard let frame = symbol?.1 ?? source.map({ Self.frame($0, l, in: g) }), let c = Self.canvas(n) else { return nil }
         let unit = Double(n) / IconDocument.canvas
         let page = CGRect(x: frame.minX * unit, y: Double(n) - frame.maxY * unit, width: frame.width * unit, height: frame.height * unit)
         c.interpolationQuality = .high
         // (To a layer with a fill of its own an SVG is only a shape: its opacities don't count.)
-        let own = l.fill.colors == nil, partlyClear = own && source?.vector?.partlyClear == true
+        let colors = l.fill.colors(look), own = colors == nil, partlyClear = own && source?.vector?.partlyClear == true
         func draw(_ c: CGContext, _ reading: SVG.Reading) {
             symbol?.0.draw(in: c, page)
             source?.draw(in: c, page, reading)
             if source?.vector != nil { Self.crop(c, frame, unit) }   // An SVG ends where its page does.
         }
-        draw(c, own ? (grey ? .grey : .own) : .shape)
+        draw(c, own ? (grey && look != .ios26 ? .grey : .own) : .shape)   // (generation 26 makes an SVG grey only once it is drawn)
         let beyond = [-frame.minY * unit, frame.maxX * unit - Double(n), frame.maxY * unit - Double(n), -frame.minX * unit]
         ends = SIMD4(beyond.map { $0 < -0.01 ? 0 : n < 256 && source?.vector != nil && $0 < 0.37 ? Float(0.5 + max($0 - 0.2, 0) * 1.5) : -1 })
         let extent = source.map { Self.extent($0, frame) } ?? frame
         var shape: CGContext?, caster: CGContext?
         if partlyClear, l.glass, let whole = Self.canvas(n) { draw(whole, .shape); shape = whole }
-        if var (a, b) = l.fill.colors {
+        if var (a, b) = colors {
             if grey { a = Colors.grey(a); b = Colors.grey(b) }
-            var start = CGPoint(x: 0.5, y: 0), stop = CGPoint(x: 0.5, y: 1)
+            let (from, to) = l.fill.span(look); var start = CGPoint(x: 0.5, y: from), stop = CGPoint(x: 0.5, y: to)
             if case .gradient(_, _, let s, let e) = l.fill { start = s; stop = e }
             if min(a.a, b.a) < 1, let k = Self.canvas(n), let i = c.makeImage() {
                 k.draw(i, in: CGRect(x: 0, y: 0, width: n, height: n))

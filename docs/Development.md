@@ -20,7 +20,8 @@ system, and which rules of the system’s renderer it follows.
 | `web/demo` | The web demo, with its example icons and background photos |
 | `web/tools` | Tools that build, serve and compare the web version |
 
-The Swift and web versions have to stay the same. When you change
+The Swift and web versions have to stay the same, apart from the look of iOS 26, which
+only the Swift version has so far. When you change
 `Shaders.metal`, make the same change in the WebGPU shaders. When you change
 `Look.swift`, write `look.json` again:
 
@@ -44,6 +45,11 @@ are up to 2% too dark, which is more than the differences you want to see. The
 numbers in [Measurements](Measurements.md) were taken with a version of Vitro
 changed to write 16-bit pictures. With the usual version, compare at 256
 pixels or more.
+
+To compare the look of iOS 26, add `--generation 26`. The Mac’s renderer and the one in
+iOS 26.5 don’t draw it the same (see [The look of iOS 26](#the-look-of-ios-26)). IconKit
+follows iOS, so for exact numbers, put pictures from iOS in the output folder first:
+`icon-compare` uses the ones that it finds there.
 
 To compare the closed layers of an `IconStack` with the flat icon instead, use
 `--layers`. This doesn’t need Vitro.
@@ -144,3 +150,34 @@ this repository.
 **Highlights.** Highlights are up to 1.2 times as bright as white. In iOS 26, macOS 26 or
 later, `IconView` shows them on HDR displays; to turn this off, use
 `.allowedDynamicRange(.standard)`. Earlier versions limit them to white.
+
+### The look of iOS 26
+
+`Generation.ios26` was measured on pictures of the renderer in iOS 26.5, at 512 pixels,
+with their values above white. It has its own shaders, whose names end in `Old`, so that
+a change to them can’t affect the look of iOS 27. Its numbers are in `Look.swift` and
+in these shaders. They aren’t in `look.json`. Lengths are in units of the canvas, which
+is 1024 wide.
+
+- **Light.** It comes from the top left, at −45°.
+- **Brighter than white.** Pictures from iOS 26.5 state a headroom of 1, though some
+  have values up to 1.9. `IconRenderer` states the same, so what’s above white is cut in
+  an ordinary picture. `IconView` shows it. Whether an iPhone with iOS 26 does wasn’t
+  checked.
+- **Rim.** It reaches 22 units into the icon and has no dark edge. It’s brightest where
+  the edge faces the light, less bright on the opposite side, and goes up to 1.084.
+- **Highlights.** They are added to the color below, without an upper limit, in a band
+  from 6 to 18 units inside the edge. On a pale background they have 62% of
+  the strength.
+- **Shadow.** Each group casts one, from all of its layers together. It’s moved by 16
+  units to the right and 16 down, and lies under the whole group.
+- **Glass.** It doesn’t bend what’s behind it. Combined and Individual lighting look the
+  same.
+- **Backgrounds.** System Light goes from 1 to 0.923, and System Dark from 0.192 to
+  0.078. Clear and Tinted have a light on the background that fades from the top.
+  Automatic gradients keep the color of the file over 30% of the height, and can
+  be brighter than white.
+
+The renderer in macOS 27 has a mode for this look too. It differs from iOS 26.5: its rim
+is weaker, it draws a faint glow on glass that has no highlights, and it limits
+highlights to 1.083 and automatic gradients to 1.

@@ -1,4 +1,4 @@
-// icon-compare [--appearance default,dark,clear-light,clear-dark,tinted-light,tinted-dark] [--size 512] [--vitro path] [--out folder] [--behind picture] [--tint r,g,b,a] [--layers] icon…
+// icon-compare [--appearance default,dark,clear-light,clear-dark,tinted-light,tinted-dark] [--size 512] [--vitro path] [--out folder] [--behind picture] [--tint r,g,b,a] [--layers] [--generation 26] icon…
 // Draws each icon, has the system's renderer draw it too (`vitro render`, kept in the folder), and prints how far apart
 // they are (with --behind or --tint the system's pictures have to be in the folder already): the mean over the icon in levels of 255 in Display P3, largest first, with what the icon uses that isn't drawn yet.
 // --layers: compares the layers of an `IconStack` laid on each other with the flat icon instead, both on grey.
@@ -9,7 +9,7 @@ import IconKit
 import ImageIO
 import UniformTypeIdentifiers
 
-var icons: [String] = [], options = ["--appearance": "default,dark", "--size": "512", "--out": "out", "--behind": "", "--tint": "", "--vitro": "/Applications/Vitro.app/Contents/MacOS/Vitro"]
+var icons: [String] = [], options = ["--appearance": "default,dark", "--size": "512", "--out": "out", "--behind": "", "--tint": "", "--generation": "27", "--vitro": "/Applications/Vitro.app/Contents/MacOS/Vitro"]
 var rest = Array(CommandLine.arguments.dropFirst()), layers = false
 while !rest.isEmpty { let a = rest.removeFirst(); if a == "--layers" { layers = true } else if options[a] != nil, !rest.isEmpty { options[a] = rest.removeFirst() } else { icons.append(a) } }
 let size = Int(options["--size"]!) ?? 512, out = URL(fileURLWithPath: options["--out"]!)
@@ -40,7 +40,7 @@ func sheet(_ a: [Float], _ b: [Float], _ url: URL) {
     CGImageDestinationAddImage(d, i, nil); CGImageDestinationFinalize(d)
 }
 
-let renderer = try IconRenderer()
+let renderer = try IconRenderer(), generation = Generation(rawValue: Int(options["--generation"]!) ?? 27) ?? .ios27
 let picture = CGImageSourceCreateWithURL(URL(fileURLWithPath: options["--behind"]!) as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
 let numbers = options["--tint"]!.split(separator: ",").compactMap { Double($0) }, tint = numbers.count == 4 ? RGBA(numbers[0], numbers[1], numbers[2], numbers[3]) : Look.tint
 var rows: [(Double, String)] = [], done: [Double] = [], time = 0.0
@@ -51,12 +51,12 @@ for path in icons {
         if !layers, !FileManager.default.fileExists(atPath: kept.path) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: options["--vitro"]!)
-            p.arguments = ["render", icon.path, "--plain", "--appearance", look.rawValue, "--size", "\(size)", "-o", kept.path]
+            p.arguments = ["render", icon.path, "--plain", "--appearance", look.rawValue, "--size", "\(size)", "-o", kept.path] + (generation == .ios27 ? [] : ["--generation", "\(generation.rawValue)"])
             p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
             try p.run(); p.waitUntilExit()
         }
         autoreleasepool { do {
-            let doc = try IconDocument(contentsOf: icon, appearance: look), other: CGImage
+            let doc = try IconDocument(contentsOf: icon, appearance: look, generation: generation), other: CGImage
             if layers { other = try IconStack(doc, pixels: size, renderer).render(.flat, size: (size, size), tint: tint) } else {
                 guard let s = CGImageSourceCreateWithURL(kept as CFURL, nil), let system = CGImageSourceCreateImageAtIndex(s, 0, nil) else { print("no system picture: \(name) \(look.rawValue)"); return }
                 other = system

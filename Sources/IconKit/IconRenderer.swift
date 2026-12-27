@@ -22,13 +22,13 @@ public final class IconRenderer {
         public let document: IconDocument, pixels: Int
         fileprivate let plate: MTLTexture, frame: Glasses, groups: [Parts?]
         /// What it takes, in bytes.
-        var size: Int { ([plate] + frame.all + groups.compactMap { $0 }.flatMap { [$0.fills, $0.shadow] + $0.glass.flatMap(\.all) }).reduce(0) { $0 + $1.allocatedSize } }
+        var size: Int { ([plate] + frame.all + groups.compactMap { $0 }.flatMap { [$0.fills, $0.shadow] + [$0.deep].compactMap { $0 } + $0.glass.flatMap(\.all) }).reduce(0) { $0 + $1.allocatedSize } }
         fileprivate init(_ d: IconDocument, _ n: Int, _ plate: MTLTexture, _ frame: Glasses, _ groups: [Parts?]) { document = d; pixels = n; self.plate = plate; self.frame = frame; self.groups = groups }
     }
     /// A shape, where each pixel's nearest outline point lies, and for glass that bends the way out of it at each pixel.
     struct Glasses { var shape: MTLTexture, field: MTLTexture, ways: MTLTexture? = nil; var all: [MTLTexture] { [shape, field] + [ways].compactMap { $0 } } }
     /// A group: its layers' fills and its shadow, its glass, and how it is laid on the picture below.
-    fileprivate struct Parts { var fills: MTLTexture, shadow: MTLTexture, glass: [Glasses], end: Whole, fade: [Float] }
+    fileprivate struct Parts { var fills: MTLTexture, shadow: MTLTexture, glass: [Glasses], end: Whole, fade: [Float], deep: MTLTexture? = nil }
 
     let device: MTLDevice, queue: MTLCommandQueue, kernels: Kernels
     /// Textures to use again: `written` ones the CPU fills, before the GPU has run anything of a picture; so they are kept apart.
@@ -42,7 +42,7 @@ public final class IconRenderer {
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue() else { throw Failure.noMetal }
         device = d; queue = q
         kernels = Kernels(try Self.library(d))
-        try kernels.ready(kernels.names.subtracting(IconStack.steps))
+        try kernels.ready(kernels.names.subtracting(IconStack.steps).subtracting(kernels.old))
     }
 
     /// One more like `other`, to draw at the same time: it takes only its own textures.
@@ -50,10 +50,10 @@ public final class IconRenderer {
 
     /// The steps on the GPU, each made for it when it is first needed: those of `IconStack` don't keep a flat icon waiting.
     final class Kernels: @unchecked Sendable {
-        let names: Set<String>
+        let names: Set<String>, old: Set<String>   // (old: what only generation 26 takes)
         private let library: MTLLibrary, lock = NSLock()
         private var made: [String: MTLComputePipelineState] = [:]
-        init(_ l: MTLLibrary) { library = l; names = Set(l.functionNames) }
+        init(_ l: MTLLibrary) { library = l; names = Set(l.functionNames); old = names.filter { $0.hasSuffix("Old") } }
         subscript(name: String) -> MTLComputePipelineState? { lock.withLock { made[name] } }
         func ready(_ some: Set<String>) throws {
             let new = lock.withLock { some.filter { made[$0] == nil } }.sorted()
@@ -74,26 +74,28 @@ public final class IconRenderer {
 
     /// What of a document isn't drawn yet.
     public static func missing(in d: IconDocument) -> [String] {
+        guard d.generation != .ios26 else { return [] }
         let g = d.groups.filter { g in g.visible && !g.individual && g.layers.filter { $0.visible && $0.glass }.count > 1 }
         return g.contains { $0.layers.allSatisfy { !$0.isVector } } ? ["combined pictures"] : []
     }
 
-    /// The icon, `pixels` a side, cut to its shape. `light`: where the light comes from, in radians clockwise from the top.
+    /// The icon, `pixels` a side, cut to its shape. `light`: where the light comes from, in radians clockwise from the top; nil: as its
+    /// `generation` has it.
     /// `tint`: Tinted's colour, its alpha how strong it is. `behind`: what Clear and Tinted lie on.
-    public func render(_ doc: IconDocument, pixels: Int, light: Double = 0, tint: RGBA = Look.tint, behind: Behind = .plate) throws -> CGImage {
-        try draw(doc, nil, try Steps(self, pixels), light, tint, behind)
+    public func render(_ doc: IconDocument, pixels: Int, light: Double? = nil, tint: RGBA = Look.tint, behind: Behind = .plate) throws -> CGImage {
+        try draw(doc, nil, try Steps(self, pixels, doc.generation), light ?? doc.generation.light, tint, behind)
     }
 
     /// Makes an icon ready to be drawn again and again, under a turning light or over a moving background.
     public func prepare(_ doc: IconDocument, pixels: Int) throws -> Prepared {
-        let s = try Steps(self, pixels), plate = try plate(doc, s), groups = try doc.groups.map { try parts($0, of: doc, s) }, frame = try frame(doc, s)
-        s.hold([plate, frame.shape, frame.field] + groups.compactMap { $0 }.flatMap { p in [p.fills, p.shadow] + p.glass.flatMap(\.all) })
+        let s = try Steps(self, pixels, doc.generation), plate = try plate(doc, s), groups = try doc.groups.map { try parts($0, of: doc, s) }, frame = try frame(doc, s)
+        s.hold([plate, frame.shape, frame.field] + groups.compactMap { $0 }.flatMap { p in [p.fills, p.shadow] + [p.deep].compactMap { $0 } + p.glass.flatMap(\.all) })
         try s.finish()
         return Prepared(doc, pixels, plate, frame, groups)
     }
 
-    public func render(_ icon: Prepared, light: Double = 0, tint: RGBA = Look.tint, behind: Behind = .plate) throws -> CGImage {
-        try draw(icon.document, icon, try Steps(self, icon.pixels), light, tint, behind)
+    public func render(_ icon: Prepared, light: Double? = nil, tint: RGBA = Look.tint, behind: Behind = .plate) throws -> CGImage {
+        try draw(icon.document, icon, try Steps(self, icon.pixels, icon.document.generation), light ?? icon.document.generation.light, tint, behind)
     }
 
     /// Gives back the memory kept for the next picture (some 40 MB after one of 512 px).
@@ -104,8 +106,11 @@ public final class IconRenderer {
         guard let c = Artwork.canvas(n) else { throw Failure.noMemory }
         let whole = CGRect(x: 0, y: 0, width: IconDocument.canvas, height: IconDocument.canvas).insetBy(dx: 0, dy: Look.backgroundInset)
         // (The canvas is a veil in Clear and Tinted Light; in Tinted Dark a grey, to be tinted, with a light from the top under it.)
-        let l = Look.tintedDarkLight, colors = doc.appearance.isMono ? (doc.appearance == .tintedDark ? (RGBA(l, l, l), RGBA(0, 0, 0)) : nil) : doc.background.colors
-        if let (a, b) = colors { Artwork.paint(c, a, b, whole, CGPoint(x: 0.5, y: 0), CGPoint(x: 0.5, y: 1), Double(s.unit), eased: false) }
+        // Generation 26 has no veil: the canvas is always such a grey, for the plate's colour (0) to white (1).
+        let old = doc.generation == .ios26, l = old ? Look.oldPlateLight(doc.appearance) : Look.tintedDarkLight
+        let colors = doc.appearance.isMono ? (old || doc.appearance == .tintedDark ? (RGBA(l, l, l), RGBA(0, 0, 0)) : nil) : doc.background.colors(doc.generation)
+        let (from, to) = doc.appearance.isMono ? (0, 1) : doc.background.span(doc.generation)
+        if let (a, b) = colors { Artwork.paint(c, a, b, whole, CGPoint(x: 0.5, y: from), CGPoint(x: 0.5, y: to), Double(s.unit), eased: false) }
         return try s.upload(c)
     }
 
@@ -122,18 +127,18 @@ public final class IconRenderer {
     /// nil: nothing to draw.
     private func parts(_ g: IconDocument.Group, of doc: IconDocument, _ s: Steps) throws -> Parts? {
         guard g.visible, g.opacity > 0 else { return nil }
-        let look = doc.appearance, mono = look.isMono, unit = s.unit
-        let layers = Self.artwork(g, n, grey: mono)
+        let look = doc.appearance, mono = look.isMono, unit = s.unit, old = doc.generation == .ios26
+        let layers = Self.artwork(g, n, grey: mono, look: doc.generation)
         guard !layers.isEmpty else { return nil }
         var fills = s.nothing, pieces: [(shape: MTLTexture, art: MTLTexture, opacity: Double, ends: SIMD4<Float>, drawn: Bool)] = []
         for (l, art) in layers {
             let a = try s.upload(art.context)
             var piece = Piece(opacity: Float(l.opacity), mode: Int32(l.blend.rawValue), grey: mono ? 1 : 0, masked: !l.isVector && l.fill != .artwork ? 1 : 0)
             try s.redraw(&fills) { s.run("addLayer", [a, $0, $1], &piece) }
-            if l.glass { pieces.append((try art.shape.map(s.upload) ?? a, try art.caster.map(s.upload) ?? a, l.opacity, art.ends, l.isVector)) }
+            if l.glass { pieces.append((try art.shape.map(s.upload) ?? a, try (old ? nil : art.caster).map(s.upload) ?? a, l.opacity, art.ends, l.isVector)) }
         }
-        // Combined: all of the group's glass is one piece. (Of pictures alone the system takes the lowest.)
-        if !g.individual, pieces.count > 1 {
+        // Combined: all of the group's glass is one piece. (Of pictures alone the system takes the lowest. In generation 26 it makes no difference.)
+        if !g.individual, !old, pieces.count > 1 {
             var one = pieces[0].shape, caster = s.nothing
             if g.layers.contains(where: { $0.visible && $0.glass && $0.isVector }) {
                 for p in pieces.dropFirst() { try s.redraw(&one) { s.run("join", [p.shape, $0, $1]) } }
@@ -144,31 +149,36 @@ public final class IconRenderer {
 
         var glass: [Glasses] = [], deep = s.nothing, shadow = s.nothing
         for p in pieces {
-            let made = try piece(p.shape, p.ends, p.drawn, g, s)
-            if g.shadow != .none { try s.redraw(&deep) { s.run("deepen", [made.field, p.shape, $0, $1]) } }
+            let made = try piece(p.shape, p.ends, p.drawn, g, s, old: old)
+            if old ? g.translucency > 0 : g.shadow != .none { try s.redraw(&deep) { s.run("deepen", [made.field, p.shape, $0, $1]) } }
             glass.append(made)
         }
         let coloured = g.shadow == .layerColor && !mono
-        for p in pieces where g.shadow != .none && g.shadowOpacity > 0 && p.opacity > 0 {
+        if old {   // one shadow for all of it, glass or not, as clear as it is
+            if g.shadow != .none, g.shadowOpacity > 0 { shadow = try castOld(by: fills, coloured, g.shadowOpacity, s) }
+        } else { for p in pieces where g.shadow != .none && g.shadowOpacity > 0 && p.opacity > 0 {
             let ring = try cast(by: p.art, deep, coloured, g.shadowOpacity * p.opacity, s)
             try s.redraw(&shadow) { s.run("addShadow", [ring, $0, $1]) }
             s.drop(ring)
-        }
-        s.drop(deep)
+        } }
+        let edge = old && g.translucency > 0 && !pieces.isEmpty
+        if !edge { s.drop(deep) }
         for p in pieces where !glass.contains(where: { $0.shape === p.art }) { s.drop(p.art) }
         let (end, fade) = Self.whole(g, layers.filter { $0.0.glass }.map { $0.1.extent }, of: doc, unit)
-        return Parts(fills: fills, shadow: shadow, glass: glass, end: end, fade: fade)
+        return Parts(fills: fills, shadow: shadow, glass: glass, end: end, fade: fade, deep: edge ? deep : nil)
     }
 
     /// What of a group is drawn. (A layer at opacity 0 still bends and blurs what is behind it.)
-    static func artwork(_ g: IconDocument.Group, _ n: Int, grey: Bool) -> [(IconDocument.Layer, Artwork)] {
-        g.layers.compactMap { l in l.visible && (l.opacity > 0 || l.glass) ? Artwork(l, in: g, pixels: n, grey: grey).map { (l, $0) } : nil }
+    static func artwork(_ g: IconDocument.Group, _ n: Int, grey: Bool, look: Generation = .ios27) -> [(IconDocument.Layer, Artwork)] {
+        g.layers.compactMap { l in l.visible && (l.opacity > 0 || l.glass) ? Artwork(l, in: g, pixels: n, grey: grey, look: look).map { (l, $0) } : nil }
     }
 
     /// A piece of glass: how far each pixel lies inside it.
-    func piece(_ shape: MTLTexture, _ ends: SIMD4<Float>, _ drawn: Bool, _ g: IconDocument.Group, _ s: Steps) throws -> Glasses {
-        let f = try s.field(shape, ends: ends, drawn: drawn, within: max(Look.shadowRing, Look.edges(n).soft, 4 / Double(s.unit), g.refraction != 0 ? Look.bendReach(g.depth) : 0)); var ways: MTLTexture?
-        if g.refraction != 0 { ways = try s.texture(.rgba32Float); s.run("ways", [f, shape, ways!]) }
+    func piece(_ shape: MTLTexture, _ ends: SIMD4<Float>, _ drawn: Bool, _ g: IconDocument.Group, _ s: Steps, old: Bool = false) throws -> Glasses {
+        let refracts = g.refraction != 0 && !old   // (generation 26 doesn't bend anything)
+        let within = old ? (g.specular == .off ? Look.oldClearEdge : Look.oldGlow) : max(Look.shadowRing, Look.edges(n).soft, 4 / Double(s.unit), refracts ? Look.bendReach(g.depth) : 0)
+        let f = try s.field(shape, ends: ends, drawn: drawn, within: within); var ways: MTLTexture?
+        if refracts { ways = try s.texture(.rgba32Float); s.run("ways", [f, shape, ways!]) }
         return Glasses(shape: shape, field: f, ways: ways)
     }
 
@@ -181,34 +191,46 @@ public final class IconRenderer {
         return ring
     }
 
+    /// Generation 26's: of all that a group's fills cover, to the lower right.
+    private func castOld(by art: MTLTexture, _ coloured: Bool, _ opacity: Double, _ s: Steps) throws -> MTLTexture {
+        var cast = Cast(unit: s.unit, opacity: Float((coloured ? Look.oldColorShadow : Look.oldNeutralShadow) * opacity), colour: coloured ? 1 : 0, bright: 1, ring: 0)
+        var whole = try s.texture()
+        s.run("castOld", [art, whole], &cast)
+        let off = Look.oldShadowOffset * Double(s.unit)
+        try s.blur(&whole, Look.oldShadowSigma * Double(s.unit), reach: Look.oldShadowReach, down: off, right: off)
+        return whole
+    }
+
     /// How a group is laid on the picture below, and how much it lets through from its glass's top to its bottom. `glass`: the extents of its glass.
     static func whole(_ g: IconDocument.Group, _ glass: [CGRect], of doc: IconDocument, _ unit: Float) -> (Whole, [Float]) {
-        let look = doc.appearance, coloured = g.shadow == .layerColor && !look.isMono
+        let look = doc.appearance, coloured = g.shadow == .layerColor && !look.isMono, old = doc.generation == .ios26
         let extent = glass.reduce(CGRect.null) { $0.union($1) }.intersection(CGRect(x: 0, y: 0, width: IconDocument.canvas, height: IconDocument.canvas))
         return (Whole(opacity: Float(g.opacity), mode: Int32(g.blend.rawValue), fadeTop: extent.isNull ? 0 : Float(extent.minY) * unit, fadeHeight: extent.isNull ? 1 : Float(max(extent.height, 1)) * unit,
-                      over: g.blend != .normal ? 0 : Float((coloured ? Look.colorOver : Look.neutralOver) * min(g.translucency / Look.overFull, 1)),
-                      veil: look.isMono && look != .tintedDark ? Float(Look.veil) : 0, multiplies: doc.background.colors.map { min(Colors.lightness($0.0), Colors.lightness($0.1)) > Look.darkGround } ?? true ? 1 : 0),
-                Look.fade(extent.isNull ? 0 : g.translucency))
+                      over: g.blend != .normal || old ? 0 : Float((coloured ? Look.colorOver : Look.neutralOver) * min(g.translucency / Look.overFull, 1)),
+                      veil: look.isMono && look != .tintedDark && !old ? Float(Look.veil) : 0, multiplies: doc.background.colors(doc.generation).map { min(Colors.lightness($0.0), Colors.lightness($0.1)) > Look.darkGround } ?? true ? 1 : 0),
+                old ? [extent.isNull ? 0 : Float(g.translucency), Float(Look.oldClearEdge) * unit] : Look.fade(extent.isNull ? 0 : g.translucency))
     }
 
     /// The light on a group's glass. nil: it has none.
     static func light(_ g: IconDocument.Group, of doc: IconDocument, pixels n: Int, _ toward: SIMD2<Float>) -> Glass? {
         guard g.specular != .off else { return nil }
         // Automatic highlights are Inside (with dark edges) on a background that has a colour as light as white.
-        let unit = Float(Double(n) / IconDocument.canvas), edges = Look.edges(n), pale = !doc.appearance.isMono && doc.background.colors.map { max(Colors.lightness($0.0), Colors.lightness($0.1)) >= 0.99 } ?? false
+        let unit = Float(Double(n) / IconDocument.canvas), edges = Look.edges(n), pale = !doc.appearance.isMono && doc.background.colors(doc.generation).map { max(Colors.lightness($0.0), Colors.lightness($0.1)) >= 0.99 } ?? false
+        // Generation 26 has one kind of highlight, which is weaker on such a background.
+        if doc.generation == .ios26 { return Glass(darkEdges: 0, unit: unit, light: toward, sharp: 0, soft: 0, bright: pale ? Float(Look.oldPale) : 1, dark: 0, band: 0, spread: 0) }
         return Glass(darkEdges: g.specular == .inside || (g.specular == .automatic && pale) ? 1 : 0, unit: unit, light: toward, sharp: max(Float(edges.sharp), 1 / unit), soft: max(Float(edges.soft), 4 / unit),
                      bright: Float(edges.bright), dark: Float(edges.dark), band: Float(edges.band), spread: Float(edges.spread))
     }
 
     /// The groups laid over each other, from parts at hand (`kept`) or made on the way, one group's at a time.
     private func compose(_ doc: IconDocument, _ kept: Prepared?, _ s: Steps, _ toward: SIMD2<Float>) throws -> MTLTexture {
-        let unit = s.unit
+        let unit = s.unit, old = doc.generation == .ios26
         let under = try kept?.plate ?? plate(doc, s); var picture = under, dark = s.nothing   // (dark: how much of it is from dark edges; Clear keeps that in the picture)
         for (i, g) in doc.groups.enumerated() {
             guard var p = try kept.map({ $0.groups[i] }) ?? parts(g, of: doc, s) else { continue }
             var marks = s.nothing, seen = picture, soft: MTLTexture?
             for piece in p.glass {
-                if var glass = Self.light(g, of: doc, pixels: n, toward) { try s.redraw(&marks) { s.run("addGlass", [piece.shape, piece.field, $0, $1], &glass) } }
+                if var glass = Self.light(g, of: doc, pixels: n, toward) { try s.redraw(&marks) { s.run(old ? "addGlassOld" : "addGlass", [piece.shape, piece.field, $0, $1], &glass) } }
                 guard g.blur > 0 || g.refraction != 0 else { continue }
                 if soft == nil || piece.ways != nil {
                     soft.map(s.drop)
@@ -226,9 +248,9 @@ public final class IconRenderer {
                 if below !== picture { s.drop(below) }
                 seen = next
             }
-            let next = try s.texture(), darker = p.end.veil > 0 ? s.nothing : try s.texture(.r16Float)
-            s.run("addGroup", [seen, p.fills, marks, p.shadow, dark, next, darker], &p.end, p.fade)
-            ([picture, seen, marks, dark, p.fills, p.shadow] + [soft].compactMap { $0 } + p.glass.flatMap(\.all)).filter { $0 !== under }.forEach(s.drop)
+            let next = try s.texture(), darker = p.end.veil > 0 || old ? s.nothing : try s.texture(.r16Float)
+            if old { s.run("addGroupOld", [seen, p.fills, marks, p.shadow, p.deep ?? s.nothing, next], &p.end, p.fade) } else { s.run("addGroup", [seen, p.fills, marks, p.shadow, dark, next, darker], &p.end, p.fade) }
+            ([picture, seen, marks, dark, p.fills, p.shadow] + [soft, p.deep].compactMap { $0 } + p.glass.flatMap(\.all)).filter { $0 !== under }.forEach(s.drop)
             picture = next; dark = darker
         }
         return picture
@@ -237,7 +259,7 @@ public final class IconRenderer {
     private static func toward(_ light: Double) -> SIMD2<Float> { SIMD2(Float(sin(light)), Float(-cos(light))) }
 
     /// Clear and Tinted: that picture on its plate, which is of one colour, or glass over `behind`.
-    private func lay(_ picture: MTLTexture, _ frame: Glasses, _ look: Appearance, _ toward: SIMD2<Float>, _ tint: RGBA, over behind: MTLTexture?, to done: MTLTexture, _ s: Steps) throws {
+    private func lay(_ picture: MTLTexture, _ frame: Glasses, _ look: Appearance, _ made: Generation, _ toward: SIMD2<Float>, _ tint: RGBA, over behind: MTLTexture?, to done: MTLTexture, _ s: Steps) throws {
         let (plate, grey) = Look.plate(look, tint: tint), rim = Look.rim(look, n)
         var on = Plate(unit: s.unit, screened: look == .tintedDark ? 1 : 0, light: toward, plate: plate, tint: grey, glass: 0,
                        sharp: Float(rim.sharp), soft: Float(rim.soft), dark: Float(rim.dark), darkReach: Float(rim.darkReach)), glass = picture
@@ -254,44 +276,46 @@ public final class IconRenderer {
                 on.tint = SIMD3(Float(t.r), Float(t.g), Float(t.b))
             }
         }
-        s.run("finishMono", [picture, frame.shape, frame.field, glass, done], &on)
+        s.run(made == .ios26 ? "finishMonoOld" : "finishMono", [picture, frame.shape, frame.field, glass, done], &on)
     }
 
     private func draw(_ doc: IconDocument, _ kept: Prepared?, _ s: Steps, _ light: Double, _ tint: RGBA, _ behind: Behind) throws -> CGImage {
+        let old = doc.generation == .ios26
         let look = doc.appearance, mono = look.isMono, unit = s.unit, edges = Look.edges(n), toward = Self.toward(light), picture = try compose(doc, kept, s, toward)
         let frame = try kept?.frame ?? frame(doc, s), shape = frame.shape, edge = frame.field, done = try s.texture()
         // On a plate of one colour everything is laid over each other in sRGB. (Tinted Dark's tint has Display P3's numbers all the same.)
         var space = Colors.extendedSRGB
         if mono {
             switch behind {
-            case .plate: try lay(picture, frame, look, toward, tint, over: nil, to: done, s)
+            case .plate: try lay(picture, frame, look, doc.generation, toward, tint, over: nil, to: done, s)
             case .picture(let image):
                 guard let c = Artwork.canvas(n) else { throw Failure.noMemory }
                 c.interpolationQuality = .high
                 c.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
-                try lay(picture, frame, look, toward, tint, over: s.upload(c), to: done, s)
+                try lay(picture, frame, look, doc.generation, toward, tint, over: s.upload(c), to: done, s)
             case .nothing:
                 let (plate, grey) = Look.plate(look, tint: tint)
                 var on = Plate(unit: unit, screened: look == .tintedDark ? 1 : 0, light: toward, plate: plate, tint: grey, glass: 0, sharp: 0, soft: 0, dark: 0, darkReach: 0)
-                s.run("finishBare", [picture, shape, done], &on)
+                s.run(old ? "finishBareOld" : "finishBare", [picture, shape, done], &on)
             }
             if case .plate = behind {} else { space = Colors.extendedP3 }
         } else {
             var rim = Rim(unit: unit, light: toward, line: Float(edges.line))
-            s.run("finish", [picture, shape, edge, done], &rim)
+            s.run(old ? "finishOld" : "finish", [picture, shape, edge, done], &rim)
         }
         try s.finish()
-        let bright = try image(done, space)
+        let bright = try image(done, space, old ? 1 : 1.2)
         if case .nothing = behind { return bright }
         return doc.highDynamicRange ? bright : try Self.standard(bright)
     }
 
-    private func image(_ done: MTLTexture, _ space: CGColorSpace) throws -> CGImage {
+    /// `brightest`: what the picture says of how bright it gets, as the system's own icon pictures do; it decides how macOS turns it into an
+    /// ordinary (SDR) one. Those of iOS 26 say 1, white, though they get brighter: what is above that is only cut there, the rest stays as it is.
+    private func image(_ done: MTLTexture, _ space: CGColorSpace, _ brightest: Float = 1.2) throws -> CGImage {
         guard let out = Artwork.canvas(n, space), let bytes = out.data else { throw Failure.noMemory }
         done.getBytes(bytes, bytesPerRow: out.bytesPerRow, from: MTLRegionMake2D(0, 0, n, n), mipmapLevel: 0)
         guard let image = out.makeImage() else { throw Failure.noMemory }
-        // The system's own icon pictures say so too; it decides how macOS turns the picture into an ordinary (SDR) one.
-        if #available(macOS 15, iOS 18, *), image.contentHeadroom != 1.2 { return CGImageCreateCopyWithContentHeadroom(1.2, image) ?? image }
+        if #available(macOS 15, iOS 18, *), image.contentHeadroom != brightest { return CGImageCreateCopyWithContentHeadroom(brightest, image) ?? image }
         return image
     }
 
@@ -326,16 +350,16 @@ public final class IconRenderer {
 
     /// A Clear or Tinted icon under one light, still without glass, tint and rim. That is all it takes to draw it at another place.
     final class Flat: @unchecked Sendable {   // (nothing in it changes)
-        let appearance: Appearance, pixels: Int, light: Double, highDynamicRange: Bool
+        let appearance: Appearance, generation: Generation, pixels: Int, light: Double, highDynamicRange: Bool
         fileprivate let picture: MTLTexture, frame: Glasses
         var size: Int { picture.allocatedSize + frame.all.reduce(0) { $0 + $1.allocatedSize } }
-        fileprivate init(_ d: IconDocument, _ n: Int, _ light: Double, _ picture: MTLTexture, _ frame: Glasses) { appearance = d.appearance; highDynamicRange = d.highDynamicRange; pixels = n; self.light = light; self.picture = picture; self.frame = frame }
+        fileprivate init(_ d: IconDocument, _ n: Int, _ light: Double, _ picture: MTLTexture, _ frame: Glasses) { appearance = d.appearance; generation = d.generation; highDynamicRange = d.highDynamicRange; pixels = n; self.light = light; self.picture = picture; self.frame = frame }
     }
     /// Where on a photo the icon lies, in the photo's pixels: its top left, and how far it is from one of its pixels to the next.
     struct Window { var from: SIMD2<Float>, step: SIMD2<Float> }
 
     func flat(_ doc: IconDocument, _ parts: Prepared? = nil, pixels: Int, light: Double) throws -> Flat {
-        let s = try Steps(self, pixels), picture = try compose(doc, parts, s, Self.toward(light)), frame = try parts?.frame ?? frame(doc, s)
+        let s = try Steps(self, pixels, doc.generation), picture = try compose(doc, parts, s, Self.toward(light)), frame = try parts?.frame ?? frame(doc, s)
         s.hold([picture, frame.shape, frame.field])
         try s.finish()
         return Flat(doc, pixels, light, picture, frame)
@@ -351,12 +375,12 @@ public final class IconRenderer {
     /// Shows the icon on glass over `photo` along with whatever else changes on the screen now. `flat`: it, or its parts, to light it anew.
     /// `screen` is larger than the icon by the line's `reach` on each side.
     func show(_ flat: Flat, _ parts: Prepared?, light: Double, tint: RGBA, over photo: MTLTexture, _ window: Window, line: Outline, on screen: CAMetalDrawable) throws {
-        let s = try Steps(self, flat.pixels), toward = Self.toward(light), picture = try parts.map { try compose($0.document, $0, s, toward) } ?? flat.picture
+        let s = try Steps(self, flat.pixels, flat.generation), toward = Self.toward(light), picture = try parts.map { try compose($0.document, $0, s, toward) } ?? flat.picture
         var window = window
         let behind = try s.texture()
         s.run("window", [photo, behind], &window)
         let done = line.reach > 0 ? try s.texture() : screen.texture
-        try lay(picture, flat.frame, flat.appearance, toward, tint, over: behind, to: done, s)
+        try lay(picture, flat.frame, flat.appearance, flat.generation, toward, tint, over: behind, to: done, s)
         if line.reach > 0 {
             let k = Look.lineColor(flat.appearance), side = flat.pixels + 2 * line.reach
             var around = Line(window: window, light: toward, wide: Float(line.width), strength: Float(line.strength), pad: Int32(line.reach), k: (k[0], k[1], k[2], k[3], k[4], k[5], k[6]))
@@ -383,7 +407,8 @@ public final class IconRenderer {
         private let r: IconRenderer, commands: MTLCommandBuffer, e: MTLComputeCommandEncoder
         private var live: [MTLTexture] = [], uploads: [MTLTexture] = [], ended = false
 
-        init(_ r: IconRenderer, _ n: Int) throws {
+        init(_ r: IconRenderer, _ n: Int, _ look: Generation = .ios27) throws {
+            if look == .ios26 { try r.kernels.ready(r.kernels.old) }
             if n != r.n { r.pool = []; r.written = []; r.nothing = nil; r.n = n }
             guard let c = r.queue.makeCommandBuffer(), let e = c.makeComputeCommandEncoder() else { throw Failure.noMemory }
             self.r = r; commands = c; self.e = e; unit = Float(Double(n) / IconDocument.canvas)
@@ -420,13 +445,13 @@ public final class IconRenderer {
         /// A new version of `t`: `draw` gets the old one and where to draw.
         func redraw(_ t: inout MTLTexture, _ draw: (MTLTexture, MTLTexture) -> Void) throws { let next = try texture(); draw(t, next); drop(t); t = next }
 
-        /// By a bell of this `sigma`, which ends at `reach` sigmas; `down`: and moves it down by so many pixels.
-        func blur(_ t: inout MTLTexture, _ sigma: Double, reach: Double, down: Double = 0, over plate: MTLTexture? = nil, keeping: Bool = false) throws {
+        /// By a bell of this `sigma`, which ends at `reach` sigmas; `down`, `right`: and moves it by so many pixels.
+        func blur(_ t: inout MTLTexture, _ sigma: Double, reach: Double, down: Double = 0, right: Double = 0, over plate: MTLTexture? = nil, keeping: Bool = false) throws {
             let across = try texture(), done = try texture()
-            let whole = down.rounded(.down), bell = IconRenderer.bell(sigma, reach)
-            var blur = Blur(way: SIMD2(1, 0), reach: Int32(bell.count / 2), down: 0, onPlate: plate == nil ? 0 : 1)
+            let whole = down.rounded(.down), aside = right.rounded(.down), bell = IconRenderer.bell(sigma, reach, right - aside)
+            var blur = Blur(way: SIMD2(1, 0), reach: Int32(bell.count / 2), shift: Int32(aside), onPlate: plate == nil ? 0 : 1)
             run("blur", [t, plate ?? nothing, across], &blur, bell)
-            blur.way = SIMD2(0, 1); blur.down = Int32(whole)
+            blur.way = SIMD2(0, 1); blur.shift = Int32(whole)
             run("blur", [across, plate ?? nothing, done], &blur, IconRenderer.bell(sigma, reach, down - whole))
             drop(across)
             if !keeping { drop(t) }
@@ -475,7 +500,7 @@ public final class IconRenderer {
     struct Piece { var opacity: Float, mode: Int32, grey: Int32, masked: Int32 }
     struct Glass { var darkEdges: Int32, unit: Float, light: SIMD2<Float>, sharp: Float, soft: Float, bright: Float, dark: Float, band: Float, spread: Float }
     private struct Edge { var ends: SIMD4<Float>, drawn: Int32, mend: Int32 }
-    private struct Blur { var way: SIMD2<Int32>, reach: Int32, down: Int32, onPlate: Int32 }
+    private struct Blur { var way: SIMD2<Int32>, reach: Int32, shift: Int32, onPlate: Int32 }
     private struct Lens { var strength: Float, reach: Float, inset: Float }
     private struct Cast { var unit: Float, opacity: Float, colour: Int32, bright: Float, ring: Float }
     struct Whole { var opacity: Float, mode: Int32, fadeTop: Float, fadeHeight: Float, over: Float, veil: Float, multiplies: Int32 }

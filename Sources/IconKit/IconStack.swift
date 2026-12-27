@@ -58,6 +58,7 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
 
     /// `pixels`: the canvas's side in the layers' pictures, about as large as it is in the view.
     public init(_ doc: IconDocument, pixels n: Int = 1024, _ r: IconRenderer) throws {   // (`r` isn't needed any more once this is done, but for its shaders)
+        var doc = doc; doc.generation = .ios27   // (the only look it knows)
         document = doc; pixels = n; self.r = r
         try r.kernels.ready(Self.steps.subtracting(Self.deepSteps))
         let mono = doc.appearance.isMono, side = Double(n)
@@ -193,14 +194,14 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
         let l = g.layers[i]
         return !l.isVector ? nil : g.layers.indices.dropFirst(i + 1).last { k in
             let o = g.layers[k]
-            guard o.visible, o.opacity >= 1, o.blend == .normal, o.image == l.image, o.symbol == l.symbol, o.offset == l.offset, o.scale == l.scale, let c = o.fill.colors else { return false }
+            guard o.visible, o.opacity >= 1, o.blend == .normal, o.image == l.image, o.symbol == l.symbol, o.offset == l.offset, o.scale == l.scale, let c = o.fill.colors(.ios27) else { return false }
             return min(c.0.a, c.1.a) >= 1
         }
     }
 
     /// Whether nothing shows through a layer, whatever it is drawn over.
     private static func solid(_ l: IconDocument.Layer, in g: IconDocument.Group) -> Bool {
-        guard l.isVector, l.opacity >= 1, l.blend == .normal, g.translucency == 0, let c = l.fill.colors else { return false }
+        guard l.isVector, l.opacity >= 1, l.blend == .normal, g.translucency == 0, let c = l.fill.colors(.ios27) else { return false }
         return min(c.0.a, c.1.a) >= 1
     }
 

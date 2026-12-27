@@ -213,11 +213,11 @@ kernel void ring(uint2 p [[thread_position_in_grid]], constant Cast& u [[buffer(
     out.write(float4(u.colour && a.a > 0.001 ? a.rgb / a.a * u.bright * r : float3(0), r), p);
 }
 // (`onPlate`: beyond the canvas lies what the groups lie on, not nothing.)
-struct Blur { int2 way; int reach; int down; int onPlate; };
+struct Blur { int2 way; int reach; int shift; int onPlate; };
 kernel void blur(uint2 p [[thread_position_in_grid]], constant Blur& u [[buffer(0)]], constant float* k [[buffer(1)]], In in [[texture(0)]], In plate [[texture(1)]], Out out [[texture(2)]]) {
     int2 end = int2(in.get_width(), in.get_height()) - 1; float4 s = 0;
     for (int i = -u.reach; i <= u.reach; i++) {
-        int2 q = int2(p) + u.way * i - int2(0, u.down), c = clamp(q, int2(0), end);
+        int2 q = int2(p) + u.way * (i - u.shift), c = clamp(q, int2(0), end);
         if (all(q == c)) s += in.read(uint2(q)) * k[i + u.reach]; else if (u.onPlate) s += float4(plate.read(uint2(c)).rgb, 1) * k[i + u.reach];
     }
     out.write(s, p);
@@ -390,6 +390,65 @@ kernel void finishBare(uint2 p [[thread_position_in_grid]], constant Plate& u [[
     if (u.screened) { float3 c = clamp(v.rgb * u.tint, 0.0, 1.0); out.write(float4(c, luma(c)) * a, p); return; }
     float r = saturate(v.x), c = 1.087 * r - 0.3 * (v.z + v.y * (1 - v.z));
     out.write(float4(float3(max(c, 0.0)), min(r + max(-c, 0.0) * 2, 1.0)) * a, p);
+}
+
+// ---- Generation 26, which has these steps of its own (the others it shares). Here light is added to what it falls on and shadows are taken
+// away from it; nothing cuts how bright that gets.
+
+// A band of light that begins a little inside the edge of glass, stronger the more the edge faces the light but never gone, and a faint glow
+// from the edge on.
+kernel void addGlassOld(uint2 p [[thread_position_in_grid]], constant Glass& u [[buffer(0)]], In shape [[texture(0)]], In field [[texture(1)]], In marks [[texture(2)]], Out out [[texture(3)]]) {
+    float cover; Around s = edged(p, field, shape, u.unit, cover); float4 m = marks.read(p);
+    float d = s.depth / u.unit, band = saturate(s.depth - 6 * u.unit + 0.5) * saturate(max(18 * u.unit, 6 * u.unit + 1) - s.depth + 0.5);
+    float sharp = u.bright * band * (1 - 0.79 * saturate((d - 6) / 12)) * (0.081 + 0.3 * saturate((dot(s.outward, u.light) + 0.3) / 1.3)), glow = 0.03 * exp(-d * d / 3698);
+    out.write(float4((sharp + glow) * cover + m.x * (1 - cover), 0, 0, 0), p);
+}
+
+// What casts a group's shadow: all that its layers cover, as clear as it is.
+kernel void castOld(uint2 p [[thread_position_in_grid]], constant Cast& u [[buffer(0)]], In art [[texture(0)]], Out out [[texture(1)]]) {
+    float4 a = art.read(p);
+    out.write(float4(u.colour && a.a > 0.001 ? saturate(a.rgb / a.a) * a.a : float3(0), a.a) * u.opacity, p);
+}
+
+// How much a group lets through, `y` of the way from its glass's top to its bottom: more the further down, but near an edge less by where that
+// is and by how clear the glass is. `depth`: how deep inside the glass, in shares of how far that reaches; below 0: what of the group is no
+// glass at all (`y` hardly matters there).
+static float clearOld(float t, float y, float depth) {
+    y = saturate(y); float top = t * (0.565 - 0.1 * t * t);
+    return smoothstep(0.0, 1.0, depth < 0 ? sqrt(mix(top * top, 0.0686, y)) : mix(mix(0.785 * t, 0.38 + 0.02 * t, y), t * y, saturate(depth)));
+}
+// The group onto the picture. `clear`: how clear its glass is, and how far its edge reaches in.
+kernel void addGroupOld(uint2 p [[thread_position_in_grid]], constant Whole& u [[buffer(0)]], constant float* clear [[buffer(1)]], In below [[texture(0)]], In fills [[texture(1)]], In marks [[texture(2)]], In shadow [[texture(3)]], In deep [[texture(4)]], Out out [[texture(5)]]) {
+    float keeps = clear[0] > 0 ? 1 - clearOld(clear[0], (float(p.y) + 0.5 - u.fadeTop) / u.fadeHeight, deep.read(p).x / clear[1]) : 1;
+    float4 s = shadow.read(p) * u.opacity, f = fills.read(p) * u.opacity * keeps; float3 b = below.read(p).rgb - (s.a - s.rgb), c;
+    if (u.mode == 0 || u.mode == 6 || f.a < 0.001) c = f.rgb + (u.mode == 6 ? 1 : 1 - f.a) * b;
+    else c = (1 - f.a) * b + f.a * mixed(u.mode, b, f.rgb / f.a);
+    if (u.mode == 9 && f.a >= 0.001) c = saturate(c);
+    out.write(float4(c + marks.read(p).x * u.opacity, 1), p);
+}
+
+// The rim of the icon's own shape: some light all around, and white over it where it faces the light and, less, where it faces away.
+static float3 rimmedOld(float3 c, float d, uint2 p, In shape, float2 light, float unit) {
+    float2 outward = normalize(float2(p) + 0.5 - float2(shape.get_width(), shape.get_height()) / 2 + 1e-4);   // (seen from the middle)
+    float to = dot(outward, light), in = saturate(1 - d / unit / 22) * saturate(max(22 * unit, 1.0) - d + 0.5);
+    c += in * (0.079 + (0.57 * saturate((to - 0.2) / 0.8) + 0.38 * saturate((-to - 0.4) / 0.6)) * (1.043 - c));
+    return toCoded(back * toLinear(max(toCoded(toP3 * toLinear(c)), 0.0)));   // (no colour but Display P3's)
+}
+kernel void finishOld(uint2 p [[thread_position_in_grid]], constant Rim& u [[buffer(0)]], In picture [[texture(0)]], In shape [[texture(1)]], In field [[texture(2)]], Out out [[texture(3)]]) {
+    float a = shape.read(p).a, d = around(p, field, a).depth, line = saturate(u.line - d + 0.5); float3 c = rimmedOld(picture.read(p).rgb, d, p, shape, u.light, u.unit);
+    float y = luma(c); c = mix(c, float3(0), line * 0.12 * saturate((y - 0.9) / 0.1)); c = mix(c, float3(1), line * 0.15 * saturate((0.1 - y) / 0.1));   // the thin line, as today
+    out.write(float4(c * a, a), p);
+}
+// Clear and Tinted: the picture is greys, from the plate's colour (0) to white (1); in Tinted Dark that times the tint. (Over glass this is a guess.)
+kernel void finishMonoOld(uint2 p [[thread_position_in_grid]], constant Plate& u [[buffer(0)]], In picture [[texture(0)]], In shape [[texture(1)]], In field [[texture(2)]], In pane [[texture(3)]], Out out [[texture(4)]]) {
+    float a = shape.read(p).a; float4 g = pane.read(p); float3 v = picture.read(p).rgb, b = u.glass && g.a > 1e-4 ? g.rgb / g.a : u.plate;
+    if (u.screened && u.glass) v *= u.tint;
+    float3 c = b + (1 - b) * v; if (u.screened && !u.glass) c *= u.tint;
+    out.write(float4(rimmedOld(c, around(p, field, a).depth, p, shape, u.light, u.unit) * a, a), p);
+}
+kernel void finishBareOld(uint2 p [[thread_position_in_grid]], constant Plate& u [[buffer(0)]], In picture [[texture(0)]], In shape [[texture(1)]], Out out [[texture(2)]]) {
+    float a = shape.read(p).a; float3 c = max(picture.read(p).rgb * (u.screened ? u.tint : float3(1)), 0.0);
+    out.write(float4(c, min(u.screened ? luma(c) : c.x, 1.0)) * a, p);
 }
 
 // ---- The layers apart, each on a plane of its own, seen from an angle (`IconStack`)

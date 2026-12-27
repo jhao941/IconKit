@@ -11,8 +11,8 @@ measured on a Mac or an iPad Pro with M4.
 
 ## Compared with the system
 
-The system’s pictures come from the renderer in macOS 27. Each cell shows the
-median and the worst icon.
+The system’s pictures come from the renderer in macOS 27, and the icons have the look
+of iOS 27. Each cell shows the median and the worst icon.
 
 | Pixels | Default | Dark | Clear Light | Clear Dark | Tinted Light | Tinted Dark | Under 2 levels |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -72,6 +72,22 @@ color that the system uses for its own icons.
 
 **SVG files.** IconKit reads SVG files itself. In a test of 642 files, none differs
 from what `NSImage` draws by more than 0.1 level.
+
+**The look of iOS 26.** This was tested against the renderer of iOS 26.5 in the
+simulator, at 512 pixels.
+
+| | Default | Dark | Clear Light | Clear Dark | Tinted Light | Tinted Dark |
+| --- | --- | --- | --- | --- | --- | --- |
+| Median | 0.59 | 0.78 | 0.74 | 0.60 | 0.47 | 0.34 |
+| Icons under 2 levels, of 189 | 185 | 185 | 187 | 187 | 187 | 187 |
+
+- Four icons differ by more. Three have strokes without a fill, which iOS 26 fills and
+  IconKit doesn’t, on purpose. They differ by up to 32 levels. The fourth is
+  made of bitmap images and differs by 2.5.
+- In 17 icons compared with their values above white, the brightest point is within 0.03
+  of the system’s, where white is 1, and within 0.01 in 94 of the 102 pictures.
+- Small sizes, another direction of the light, and Clear and Tinted on glass weren’t
+  compared.
 
 ### Known differences
 

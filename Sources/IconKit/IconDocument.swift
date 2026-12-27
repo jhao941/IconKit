@@ -10,6 +10,16 @@ public enum Appearance: String, CaseIterable, Sendable {
     var key: String { isMono ? "tinted" : rawValue }
 }
 
+/// The look an icon is drawn in: Apple gave its icons a new one with iOS 27 and macOS 27.
+public enum Generation: Int, CaseIterable, Sendable {
+    /// As iOS 26 draws icons. Only `IconView` and `IconRenderer` know it so far: `IconStack` draws every icon in the newer one.
+    case ios26 = 26
+    case ios27 = 27
+
+    /// Where the light comes from if nothing else is said, in radians clockwise from the top: from the top left in iOS 26, from the top since.
+    public var light: Double { self == .ios26 ? -.pi / 4 : 0 }
+}
+
 public struct RGBA: Hashable, Sendable {
     public var r, g, b, a: Double   // extended sRGB, gamma encoded
     public init(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) { self.r = r; self.g = g; self.b = b; self.a = a }
@@ -33,28 +43,38 @@ public enum Fill: Equatable, Sendable {
     case systemLight, systemDark
 
     /// The two colours, top to bottom where there is no axis.
-    var colors: (RGBA, RGBA)? {
-        switch self {
+    func colors(_ look: Generation) -> (RGBA, RGBA)? {
+        let old = look == .ios26
+        return switch self {
         case .artwork, .none: nil
         case .solid(let c): (c, c)
         case .gradient(let a, let b, _, _): (a, b)
-        case .automaticGradient(let c): Self.derived(c)
-        case .systemLight: (RGBA(1, 1, 1), RGBA(245 / 255, 245 / 255, 245 / 255))
-        case .systemDark: (RGBA(31 / 255, 31 / 255, 31 / 255), RGBA(15 / 255, 15 / 255, 15 / 255))
+        case .automaticGradient(let c): Self.derived(c, look)
+        case .systemLight: old ? Self.greys(1, 0.9233) : Self.greys(1, 245 / 255)
+        case .systemDark: old ? Self.greys(0.1921, 0.0779) : Self.greys(31 / 255, 15 / 255)
         }
     }
 
-    /// The colours as written in the file, which Dark's rules go by.
-    var written: [RGBA] { if case .automaticGradient(let c) = self { [c] } else { colors.map { [$0.0, $0.1] } ?? [] } }
+    /// How far down the first colour ends and the second begins, where there is no axis. In iOS 26 the colour in the file takes 0.3 of an
+    /// automatic gradient for itself.
+    func span(_ look: Generation) -> (Double, Double) {
+        guard look == .ios26, case .automaticGradient(let c) = self else { return (0, 1) }
+        return Self.derived(c, look).0 == c ? (0.3, 1) : (0, 0.7)
+    }
 
-    /// In Display P3 the luma picks how much lighter (or darker) the other colour is; saturation goes up a little.
-    static func derived(_ c: RGBA) -> (RGBA, RGBA) {
+    private static func greys(_ a: Double, _ b: Double) -> (RGBA, RGBA) { (RGBA(a, a, a), RGBA(b, b, b)) }
+
+    /// The colours as written in the file, which Dark's rules go by.
+    var written: [RGBA] { if case .automaticGradient(let c) = self { [c] } else { colors(.ios27).map { [$0.0, $0.1] } ?? [] } }
+
+    /// In Display P3 the luma picks how much lighter (or darker) the other colour is, more so in iOS 26; saturation goes up a little.
+    static func derived(_ c: RGBA, _ look: Generation) -> (RGBA, RGBA) {
         let k = Colors.convert(c, from: Colors.extendedSRGB, to: Colors.extendedP3)
-        let y = 0.2126 * k.r + 0.7152 * k.g + 0.0722 * k.b
-        let lighten = y <= 0.25 ? 0.04 : y <= 0.5 ? 0.08 : y <= 0.75 ? 0.15 : -0.05
+        let y = 0.2126 * k.r + 0.7152 * k.g + 0.0722 * k.b, steps = look == .ios26 ? [0.2, 0.25, 0.3, -0.1] : [0.04, 0.08, 0.15, -0.05]
+        let lighten = y <= 0.25 ? steps[0] : y <= 0.5 ? steps[1] : y <= 0.75 ? steps[2] : steps[3]
         func one(_ v: Double) -> Double {
             let s = v + 0.2 * (v - y)
-            return min(max(lighten > 0 ? s + lighten * (1 - s) : s * (1 + lighten), 0), 1)
+            return min(max(lighten > 0 ? s + lighten * (1 - s) : s * (1 + lighten), 0), look == .ios26 ? 2 : 1)   // (there it may be brighter than white)
         }
         var made = Colors.convert(RGBA(one(k.r), one(k.g), one(k.b)), from: Colors.extendedP3, to: Colors.extendedSRGB)
         made.a = c.a
@@ -89,6 +109,7 @@ public struct IconDocument: Sendable {
     }
     public static let canvas = 1024.0
     public let appearance: Appearance
+    public var generation = Generation.ios27
     public var background: Fill
     public var groups: [Group]                          // bottom to top
     /// Whether highlights are brighter than white. If not, `IconRenderer` makes an ordinary 8-bit picture, as the system does of the icons in
@@ -97,8 +118,8 @@ public struct IconDocument: Sendable {
 
     init(appearance: Appearance, background: Fill, groups: [Group]) { self.appearance = appearance; self.background = background; self.groups = groups }
 
-    public init(contentsOf icon: URL, appearance: Appearance) throws {
-        self.appearance = appearance
+    public init(contentsOf icon: URL, appearance: Appearance, generation: Generation = .ios27) throws {
+        self.appearance = appearance; self.generation = generation
         let data = try Data(contentsOf: icon.appendingPathComponent("icon.json"))
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
         let assets = icon.appendingPathComponent("Assets"), r = Values(root, appearance)
@@ -127,6 +148,7 @@ public struct IconDocument: Sendable {
                 default: light = l.fill.written.allSatisfy { Colors.lightness($0) >= 0.85 }
                 }
                 guard light else { continue }
+                if generation == .ios26, case .solid(let own) = l.fill, own.a < 1, case .solid(var c) = fill { c.a *= own.a; groups[g].layers[i].fill = .solid(c); continue }
                 if case .gradient(let a, let b, _, _) = fill { groups[g].layers[i].fill = .gradient(a, b, start: CGPoint(x: 0.5, y: 0), stop: CGPoint(x: 0.5, y: 1)) }
                 else { groups[g].layers[i].fill = fill }
             }
