@@ -157,10 +157,10 @@ struct Artwork {
             if let x = (0..<left).first(where: { p[y * w + $0] != 0 }) { left = x }
             if let x = (right..<w).last(where: { p[y * w + $0] != 0 }) { right = x + 1 }
         }
-        if from.colorSpace?.name == CGColorSpace.sRGB, let to = c.data?.assumingMemoryBound(to: SIMD4<Float16>.self) {   // the same numbers
+        if from.colorSpace?.name == CGColorSpace.sRGB, let to = c.data?.assumingMemoryBound(to: Half4.self) {   // the same numbers
             let x0 = Int(at.x), y0 = c.height - Int(at.y) - h, wide = c.bytesPerRow / 8, pixels = UnsafeRawPointer(p).assumingMemoryBound(to: SIMD4<UInt16>.self)
             for y in max(top, -y0)..<max(min(bottom + 1, c.height - y0), max(top, -y0)) {
-                for x in max(left, -x0)..<max(min(right, c.width - x0), max(left, -x0)) { to[(y + y0) * wide + x + x0] = SIMD4<Float16>(SIMD4<Float>(pixels[y * w + x]) / 65535) }
+                for x in max(left, -x0)..<max(min(right, c.width - x0), max(left, -x0)) { to[(y + y0) * wide + x + x0] = Half4(SIMD4<Float>(pixels[y * w + x]) / 65535) }
             }
             return
         }
@@ -179,9 +179,9 @@ struct Artwork {
     /// A layer's glass and its own fill are a rectangle around its artwork, cut out by the artwork: edges on that rectangle are cut twice, and
     /// so are fainter.
     static func crop(_ c: CGContext, _ r: CGRect, _ unit: Double) {
-        guard let p = c.data?.assumingMemoryBound(to: Float16.self) else { return }
+        guard let p = c.data?.assumingMemoryBound(to: Half.self) else { return }
         let row = c.bytesPerRow / 2, w = c.width, h = c.height
-        func cover(_ i: Int, _ a: Double, _ b: Double) -> Float16 { Float16(curve(min(Double(i) + 1, b * unit) - max(Double(i), a * unit))) }
+        func cover(_ i: Int, _ a: Double, _ b: Double) -> Half { Half(curve(min(Double(i) + 1, b * unit) - max(Double(i), a * unit))) }
         for x in Set([Int(r.minX * unit), Int(r.maxX * unit)]) where x >= 0 && x < w { let k = cover(x, r.minX, r.maxX); if k < 0.9999 { for y in 0..<h { for q in 0..<4 { p[y * row + x * 4 + q] *= k } } } }
         for y in Set([Int(r.minY * unit), Int(r.maxY * unit)]) where y >= 0 && y < h { let k = cover(y, r.minY, r.maxY); if k < 0.9999 { for x in 0..<w * 4 { p[y * row + x] *= k } } }
     }
@@ -205,7 +205,7 @@ struct Artwork {
     static func isLight(_ url: URL) -> Bool {
         guard let s = Source.of(url), s.vector != nil, let c = canvas(128) else { return false }
         s.draw(in: c, CGRect(x: 0, y: 0, width: 128, height: 128))
-        guard let p = c.data?.assumingMemoryBound(to: Float16.self) else { return false }
+        guard let p = c.data?.assumingMemoryBound(to: Half.self) else { return false }
         var any = false
         for q in 0..<128 * 128 where p[q * 4 + 3] > 0.05 {   // (light, however clear)
             let a = Double(p[q * 4 + 3]); any = true
@@ -267,7 +267,7 @@ struct Artwork {
             // Shapes that can't be seen (opacity 0, as SF Symbols have for their page) count as well.
             let reach = SVG.Reach(), side = Double(n)
             draw(in: c, CGRect(x: 0, y: 0, width: n, height: n), .everything(reach))
-            guard let p = c.data?.assumingMemoryBound(to: Float16.self) else { return nil }
+            guard let p = c.data?.assumingMemoryBound(to: Half.self) else { return nil }
             var x0 = n, y0 = n, x1 = -1, y1 = -1
             for y in 0..<n { for x in 0..<n where p[(y * n + x) * 4 + 3] > 0.02 { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y) } }
             guard x1 >= 0 else { return nil }

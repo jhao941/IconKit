@@ -226,10 +226,10 @@ final class SVG: @unchecked Sendable {
         var s = Style()
         s.take(m)
         for child in m.children { draw(child, s, in: k, reading == .grey ? .own : reading, depth + 1) }
-        guard let p = k.data?.assumingMemoryBound(to: Float16.self) else { return nil }
+        guard let p = k.data?.assumingMemoryBound(to: Half.self) else { return nil }
         for q in stride(from: 0, to: k.bytesPerRow / 2 * k.height, by: 4) where p[q + 3] > 0 {
             let a = Double(p[q + 3]), y = 0.2225 * Colors.light(Double(p[q]) / a) + 0.7169 * Colors.light(Double(p[q + 1]) / a) + 0.0606 * Colors.light(Double(p[q + 2]) / a)
-            p[q + 3] = Float16(min(max(Colors.coded(y), 0), 1) * a)
+            p[q + 3] = Half(min(max(Colors.coded(y), 0), 1) * a)
             p[q] = 0; p[q + 1] = 0; p[q + 2] = 0
         }
         return k.makeImage()
