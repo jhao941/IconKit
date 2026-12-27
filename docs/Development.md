@@ -52,7 +52,7 @@ follows iOS, so for exact numbers, put pictures from iOS in the output folder fi
 `icon-compare` uses the ones that it finds there. For an icon at 2× or 3×, add `--scale`.
 
 To compare the closed layers of an `IconStack` with the flat icon instead, use
-`--layers`. This doesn’t need Vitro.
+`--layers`, also with `--generation 26`. This doesn’t need Vitro.
 
 ## Compare the web version with the Swift version
 
@@ -239,6 +239,24 @@ of a dark appearance, change to Dark first.
 In Clear Light and Clear Dark at 60 points, Icon Composer’s highlights are up to 24 levels
 brighter where they face the light. Neither the Home Screen nor the finished pictures show
 this, so IconKit doesn’t either.
+
+**Layers apart.** `IconStack` draws this look with shaders of its own (`stackOld` and those
+around it). It shares the camera, the planes and the blur with the look of iOS 27, and leaves
+out the lens. iOS has no such view, so these are IconKit’s own choices:
+
+- **Shadow.** A group casts one shadow, but its layers lie on different planes. So each layer
+  has two: a whole one of its own, for when they are apart, and the part that it adds to the
+  group’s shadow. When the layers lie together, these parts add up to exactly that shadow. As
+  in the flat icon, a shadow falls on what lies below the group, not on the group’s own layers.
+- **What shows through.** In the flat icon, the topmost glass decides how much shows through
+  the whole group. Apart, each layer goes by its own glass. A layer without glass lets through
+  what the group does beside its glass.
+- **Rim.** It’s stored as the light that it adds and how much it hides of what’s below, so that
+  each layer can have its share. In Clear and Tinted, the rim of a layer stays white and doesn’t
+  take the tint, as in the flat icon.
+- **Beside the plate.** In Clear and Tinted, the stage takes the plate’s place where a layer lies
+  beside the plate. White artwork turns it into the tint, and shadows darken it.
+- **Size.** `IconStackView` always has the light of a large icon, from 128 points on.
 
 The renderer in macOS 27 has a mode for this look too. It differs from iOS 26.5: its rim
 is weaker, it draws a faint glow on glass that has no highlights, and it limits

@@ -205,6 +205,13 @@ For an image, pass the generation to `IconDocument`, which also takes `matching`
 let icon = try IconDocument(contentsOf: url, appearance: .dark, generation: .ios26)
 ```
 
+To take an icon apart in that look, pass the generation to `IconStackView`. It also takes
+`matching`, which only changes the light there:
+
+```swift
+IconStackView(icon, camera: isOpen ? .init() : .flat, generation: .ios26)
+```
+
 Small icons have a different light on their edges in iOS 26, depending on their size in
 points. `IconView` takes care of this. For an image, also pass the number of pixels in a
 point:
@@ -410,7 +417,7 @@ of the test icons differs between the two by as much as one level.
 **Layers in 3D.** When you take an icon apart, IconKit draws each layer once and
 then only reassembles them for every frame. The glass bends and blurs what’s
 behind it from where you look, and when the layers close, they form the flat
-icon again.
+icon again. In the look of iOS 26, glass only blurs.
 
 For details, see:
 
@@ -422,7 +429,7 @@ For details, see:
 
 - Icons have the look of iOS 27 and macOS 27, or of iOS 26, and the shape of an iOS
   icon. Settings for a single platform or for right-to-left languages are ignored.
-- The 3D view and the web version don’t have the look of iOS 26.
+- The web version doesn’t have the look of iOS 26.
 - Text, patterns, filters and markers in SVG files aren’t drawn. Convert them
   to shapes first.
 - IconKit’s glass doesn’t work over live content, such as a list that scrolls, or in

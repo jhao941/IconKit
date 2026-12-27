@@ -164,6 +164,12 @@ IconView(icon, generation: .ios26, matching: .iconComposer)
 let icon = try IconDocument(contentsOf: url, appearance: .dark, generation: .ios26)
 ```
 
+要拆开 iOS 26 样式的图标，把 `generation` 传给 `IconStackView`。它也支持 `matching`，在这里只影响光的方向：
+
+```swift
+IconStackView(icon, camera: isOpen ? .init() : .flat, generation: .ios26)
+```
+
 在 iOS 26 中，小图标边缘的光会随图标的点数变化。`IconView` 会自动处理。生成图片时，还需要传入每个点对应的像素数：
 
 ```swift
@@ -330,7 +336,7 @@ node tools/serve.mjs
 
 **图标。** IconKit 读取文件中的分组、图层和设置，用 Metal 或 WebGPU 在 GPU 上绘制。它先找出每个图层的轮廓，沿着轮廓加上高光、暗边和折射，再加上阴影和模糊。这些效果的公式和数值，均根据系统绘制的成品图测量得出。网页版使用同一套公式和数值，在所有测试图标上，两个版本的平均差异都不到 1 级。
 
-**3D 图层。** 拆开图标时，每个图层只需要绘制一次，之后的每一帧只是重新组合。玻璃会根据观看角度折射和模糊后面的内容；图层合拢后，会恢复为平面图标。
+**3D 图层。** 拆开图标时，每个图层只需要绘制一次，之后的每一帧只是重新组合。玻璃会根据观看角度折射和模糊后面的内容；图层合拢后，会恢复为平面图标。在 iOS 26 样式中，玻璃只有模糊，没有折射。
 
 更多细节请参阅以下英文文档：
 
@@ -340,7 +346,7 @@ node tools/serve.mjs
 ## 限制
 
 - 图标有 iOS 27（macOS 27）和 iOS 26 两种样式，形状固定为 iOS 图标的形状。针对单个平台或从右到左语言的设置会被忽略。
-- 3D 视图和网页版还没有 iOS 26 样式。
+- 网页版还没有 iOS 26 样式。
 - 不支持 SVG 文件中的文字、图案、滤镜和标记（marker），需要先把它们转换成形状。
 - IconKit 的玻璃不能叠加在实时变化的内容上（例如滚动的列表），也不支持旋转的视图。遇到这些情况，请改用系统的玻璃。
 - 网页版不支持 SF Symbols，没有外观之间的过渡，也没有玻璃外圈的暗线。

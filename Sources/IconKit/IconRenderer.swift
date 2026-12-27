@@ -43,7 +43,7 @@ public final class IconRenderer {
         guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue() else { throw Failure.noMetal }
         device = d; queue = q
         kernels = Kernels(try Self.library(d))
-        try kernels.ready(kernels.names.subtracting(IconStack.steps).subtracting(kernels.old))
+        try kernels.ready(kernels.names.subtracting(IconStack.steps).subtracting(IconStack.oldSteps).subtracting(kernels.old))
     }
 
     /// One more like `other`, to draw at the same time: it takes only its own textures.
@@ -51,10 +51,10 @@ public final class IconRenderer {
 
     /// The steps on the GPU, each made for it when it is first needed: those of `IconStack` don't keep a flat icon waiting.
     final class Kernels: @unchecked Sendable {
-        let names: Set<String>, old: Set<String>   // (old: what only generation 26 takes)
+        let names: Set<String>, old: Set<String>   // (old: what only generation 26 takes for a flat icon)
         private let library: MTLLibrary, lock = NSLock()
         private var made: [String: MTLComputePipelineState] = [:]
-        init(_ l: MTLLibrary) { library = l; names = Set(l.functionNames); old = names.filter { $0.hasSuffix("Old") } }
+        init(_ l: MTLLibrary) { library = l; names = Set(l.functionNames); old = names.filter { $0.hasSuffix("Old") }.subtracting(IconStack.oldSteps) }
         subscript(name: String) -> MTLComputePipelineState? { lock.withLock { made[name] } }
         func ready(_ some: Set<String>) throws {
             let new = lock.withLock { some.filter { made[$0] == nil } }.sorted()
@@ -117,7 +117,7 @@ public final class IconRenderer {
         return try s.upload(c)
     }
     /// The thin line around the icon in generation 26's Settings, black on a pale background and white on a dark one. nil: it has none.
-    private func line(_ doc: IconDocument, _ s: Steps) throws -> MTLTexture? {
+    func line(_ doc: IconDocument, _ s: Steps) throws -> MTLTexture? {
         guard doc.generation == .ios26, doc.isInSettings, let light = Self.lightest(doc), light >= Look.oldPaleGround || light < Look.oldDarkGround else { return nil }
         guard let c = Artwork.canvas(n) else { throw Failure.noMemory }
         let pale = light >= Look.oldPaleGround, tone: CGFloat = pale ? 0 : 1
@@ -180,11 +180,14 @@ public final class IconRenderer {
         if !edge { s.drop(deep) }
         for p in pieces where !glass.contains(where: { $0.shape === p.art }) { s.drop(p.art) }
         let (end, fade) = Self.whole(g, layers.filter { $0.0.glass }.map { $0.1.extent }, of: doc, unit)
-        // (Not if any of it is a bitmap that doesn't reach beyond the canvas, whatever else there is.)
-        let hides = old && !g.layers.contains { l in
+        return Parts(fills: fills, shadow: shadow, glass: glass, end: end, fade: fade, deep: edge ? deep : nil, hides: old && Self.hidesLine(g))
+    }
+    /// Whether a group covers generation 26's line around the icon: not if any of it is a bitmap that doesn't reach beyond the canvas, whatever else
+    /// there is.
+    static func hidesLine(_ g: IconDocument.Group) -> Bool {
+        !g.layers.contains { l in
             l.visible && l.opacity > 0 && !l.isVector && Artwork.extent(l, in: g).map { CGRect(x: 0, y: 0, width: IconDocument.canvas, height: IconDocument.canvas).insetBy(dx: -0.01, dy: -0.01).contains($0) } ?? false
         }
-        return Parts(fills: fills, shadow: shadow, glass: glass, end: end, fade: fade, deep: edge ? deep : nil, hides: hides)
     }
 
     /// What of a group is drawn. (A layer at opacity 0 still bends and blurs what is behind it.)
@@ -210,11 +213,17 @@ public final class IconRenderer {
         return ring
     }
 
-    /// Generation 26's: of all that a group's fills cover, to the lower right.
-    private func castOld(by art: MTLTexture, _ coloured: Bool, _ opacity: Double, _ s: Steps) throws -> MTLTexture {
+    /// Generation 26's: of all that a group's fills cover, to the lower right. `before`: only what they cast more than these.
+    func castOld(by art: MTLTexture, more before: MTLTexture? = nil, _ coloured: Bool, _ opacity: Double, _ s: Steps) throws -> MTLTexture {
         var cast = Cast(unit: s.unit, opacity: Float((coloured ? Look.oldColorShadow : Look.oldNeutralShadow) * opacity), colour: coloured ? 1 : 0, bright: 1, ring: 0)
         var whole = try s.texture()
         s.run("castOld", [art, whole], &cast)
+        if let before {
+            let less = try s.texture()
+            s.run("castOld", [before, less], &cast)
+            try s.redraw(&whole) { s.run("moreOld", [$0, less, $1]) }
+            s.drop(less)
+        }
         let off = Look.oldShadowOffset * Double(s.unit)
         try s.blur(&whole, Look.oldShadowSigma * Double(s.unit), reach: Look.oldShadowReach, down: off, right: off)
         return whole
@@ -244,10 +253,10 @@ public final class IconRenderer {
         doc.appearance.isMono ? nil : doc.background.colors(doc.generation).map { max(Colors.lightness($0.0), Colors.lightness($0.1)) }
     }
     /// The same in generation 26, which has one kind of highlight. It is another on such a background.
-    private static func lightOld(_ g: IconDocument.Group, of doc: IconDocument, _ s: Steps, _ toward: SIMD2<Float>) -> GlassOld? {
+    static func lightOld(_ g: IconDocument.Group, of doc: IconDocument, unit: Float, points: Double, _ toward: SIMD2<Float>) -> GlassOld? {
         guard g.specular != .off else { return nil }
-        let e = Look.oldEdges(s.points), pale = lightest(doc).map { $0 >= Look.oldPaleGround } ?? false, band = pale && !doc.isInSettings ? e.onPale : e.band
-        return GlassOld(unit: s.unit, bright: pale && doc.isInSettings ? Float(Look.oldPale) : 1, light: toward, from: Float(band.from), to: Float(band.to), glow: Float(band.glow), facing: Float(band.facing), fall: Float(band.fall))
+        let e = Look.oldEdges(points), pale = lightest(doc).map { $0 >= Look.oldPaleGround } ?? false, band = pale && !doc.isInSettings ? e.onPale : e.band
+        return GlassOld(unit: unit, bright: pale && doc.isInSettings ? Float(Look.oldPale) : 1, light: toward, from: Float(band.from), to: Float(band.to), glow: Float(band.glow), facing: Float(band.facing), fall: Float(band.fall))
     }
 
     /// The groups laid over each other, from parts at hand (`kept`) or made on the way, one group's at a time; and what is to be seen of the
@@ -260,7 +269,7 @@ public final class IconRenderer {
             guard var p = try kept.map({ $0.groups[i] }) ?? parts(g, of: doc, s) else { continue }
             var marks = s.nothing, seen = picture, soft: MTLTexture?
             for piece in p.glass {
-                if old { if var glass = Self.lightOld(g, of: doc, s, toward) { try s.redraw(&marks) { s.run("addGlassOld", [piece.shape, piece.field, $0, $1], &glass) } } }
+                if old { if var glass = Self.lightOld(g, of: doc, unit: unit, points: s.points, toward) { try s.redraw(&marks) { s.run("addGlassOld", [piece.shape, piece.field, $0, $1], &glass) } } }
                 else if var glass = Self.light(g, of: doc, pixels: n, toward) { try s.redraw(&marks) { s.run("addGlass", [piece.shape, piece.field, $0, $1], &glass) } }
                 guard g.blur > 0 || g.refraction != 0 else { continue }
                 if soft == nil || piece.ways != nil {
@@ -319,11 +328,11 @@ public final class IconRenderer {
                 on.tint = SIMD3(Float(t.r), Float(t.g), Float(t.b))
             }
         }
-        if made == .ios26 { s.run("finishMonoOld", [picture, frame.shape, frame.field, glass, done], &on, Self.rimOld(doc, s)) } else { s.run("finishMono", [picture, frame.shape, frame.field, glass, done], &on) }
+        if made == .ios26 { s.run("finishMonoOld", [picture, frame.shape, frame.field, glass, done], &on, Self.rimOld(doc, s.points)) } else { s.run("finishMono", [picture, frame.shape, frame.field, glass, done], &on) }
     }
     /// The icon's rim in generation 26: how far it reaches in, how strong it is all around, facing the light and facing away.
-    private static func rimOld(_ doc: IconDocument, _ s: Steps) -> [Float] {
-        let e = Look.oldEdges(s.points), dim = [.dark, .clearDark, .tintedDark].contains(doc.appearance)
+    static func rimOld(_ doc: IconDocument, _ points: Double) -> [Float] {
+        let e = Look.oldEdges(points), dim = [.dark, .clearDark, .tintedDark].contains(doc.appearance)
         return (dim ? [e.reach, e.inDark.all, e.inDark.toward, e.inDark.away] : [e.reach, e.all, e.toward, e.away]).map { Float($0) }
     }
 
@@ -349,7 +358,7 @@ public final class IconRenderer {
             if case .plate = behind {} else { space = Colors.extendedP3 }
         } else {
             var rim = Rim(unit: unit, light: toward, line: Float(edges.line))
-            if old { s.run("finishOld", [picture, shape, edge, line ?? s.nothing, done], &rim, Self.rimOld(doc, s)) } else { s.run("finish", [picture, shape, edge, done], &rim) }
+            if old { s.run("finishOld", [picture, shape, edge, line ?? s.nothing, done], &rim, Self.rimOld(doc, s.points)) } else { s.run("finish", [picture, shape, edge, done], &rim) }
         }
         try s.finish(reading: done)
         let bright = try image(done, space, old ? 1 : 1.2)
@@ -555,7 +564,7 @@ public final class IconRenderer {
     // As the shaders lay them out.
     struct Piece { var opacity: Float, mode: Int32, grey: Int32, masked: Int32 }
     struct Glass { var darkEdges: Int32, unit: Float, light: SIMD2<Float>, sharp: Float, soft: Float, bright: Float, dark: Float, band: Float, spread: Float }
-    private struct GlassOld { var unit: Float, bright: Float, light: SIMD2<Float>, from: Float, to: Float, glow: Float, facing: Float, fall: Float }
+    struct GlassOld { var unit: Float, bright: Float, light: SIMD2<Float>, from: Float, to: Float, glow: Float, facing: Float, fall: Float }
     private struct Edge { var ends: SIMD4<Float>, drawn: Int32, mend: Int32 }
     private struct Blur { var way: SIMD2<Int32>, reach: Int32, shift: Int32, onPlate: Int32 }
     private struct Lens { var strength: Float, reach: Float, inset: Float }

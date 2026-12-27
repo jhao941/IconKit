@@ -398,11 +398,14 @@ kernel void finishBare(uint2 p [[thread_position_in_grid]], constant Plate& u [[
 // A band of light that begins a little inside the edge of glass, stronger the more the edge faces the light but never gone, and a faint glow
 // from the edge on.
 struct GlassOld { float unit; float bright; float2 light; float from; float to; float glow; float facing; float fall; };   // (lengths in canvas units)
-kernel void addGlassOld(uint2 p [[thread_position_in_grid]], constant GlassOld& u [[buffer(0)]], In shape [[texture(0)]], In field [[texture(1)]], In marks [[texture(2)]], Out out [[texture(3)]]) {
-    float cover; Around s = edged(p, field, shape, u.unit, cover); float4 m = marks.read(p);
+static float2 litOld(GlassOld u, Around s) {   // (the glow only as far as the glass covers the pixel)
     float d = s.depth / u.unit, band = saturate(min(s.depth + 0.5, u.to * u.unit) - max(s.depth - 0.5, u.from * u.unit));   // (how much of the pixel it takes)
     float sharp = u.bright * band * (1 - u.fall * saturate((d - u.from) / (u.to - u.from))) * (u.glow + u.facing * saturate((dot(s.outward, u.light) + 0.3) / 1.3)), glow = 0.03 * exp(-d * d / 3698);
-    out.write(float4(sharp + glow * cover + m.x * (1 - cover), 0, 0, 0), p);
+    return float2(sharp, glow);
+}
+kernel void addGlassOld(uint2 p [[thread_position_in_grid]], constant GlassOld& u [[buffer(0)]], In shape [[texture(0)]], In field [[texture(1)]], In marks [[texture(2)]], Out out [[texture(3)]]) {
+    float cover; Around s = edged(p, field, shape, u.unit, cover); float4 m = marks.read(p); float2 l = litOld(u, s);
+    out.write(float4(l.x + l.y * cover + m.x * (1 - cover), 0, 0, 0), p);
 }
 
 // What casts a group's shadow: all that its layers cover, as clear as it is.
@@ -787,3 +790,149 @@ template <bool deep> [[kernel]] void stack(uint2 p [[thread_position_in_grid]], 
 typedef decltype(stack<false>) stacks;
 template [[host_name("stack")]] kernel stacks stack<false>;
 template [[host_name("stackThrough")]] kernel stacks stack<true>;   // for glass that bends others of its group
+
+// ---- The same in the look of generation 26. Its glass bends nothing, its light is one number, and a group's shadow lies under all of it.
+//
+// A pixel's picture is its colour here, and how much is left of the thin line around the icon. In Clear and Tinted it is instead how far it is from
+// what the plate has (0) to white (1), the light of the layers' own rims (white, whatever the tint) and how much of the plate these hide.
+
+// The background with the thin line around the icon beside it (as `lightRimOld` has it).
+kernel void placeBaseOld(uint2 p [[thread_position_in_grid]], constant int& mono [[buffer(0)]], In ground [[texture(0)]], In line [[texture(1)]], Out base [[texture(2)]]) {
+    float4 g = ground.read(p), l = line.read(p); base.write(float4(mono ? float3(g.r, 0, 0) : g.rgb, l.r > 0 ? -l.a : l.a), p);
+}
+// What a layer adds to the shadow of the layers before it.
+kernel void moreOld(uint2 p [[thread_position_in_grid]], In with [[texture(0)]], In without [[texture(1)]], Out out [[texture(2)]]) { out.write(with.read(p) - without.read(p), p); }
+// `glass`: as `placeGlass` has it, how deep a pixel lies in it, in shares of how far its edge lets less through (`reach`), and whether that counts
+// (`deepen`).
+struct DepthOld { Place place; float unit; float reach; };
+kernel void placeGlassOld(uint2 g [[thread_position_in_grid]], constant DepthOld& u [[buffer(0)]], In shape [[texture(0)]], In field [[texture(1)]], Out edges [[texture(2)]], Out glass [[texture(3)]]) {
+    int2 at = int2(g) - stackPad; uint2 p = on(at + u.place.from, shape), q = uint2(at + u.place.at); float a = shape.read(p).a, cover, deep = around(p, field, a).depth; Around s = edged(p, field, shape, u.unit, cover);
+    edges.write(float4(clamp(s.depth, -4096.0, 4096.0), any(s.outward != 0) ? atan2(s.outward.y, s.outward.x) : 9, 0, 0), q);
+    glass.write(float4(cover, a, saturate(deep / (u.reach * u.unit)), deep > -0.5 ? 1 : 0), q);
+}
+struct ShineOld { GlassOld glass; Place place; };
+kernel void lightLayerOld(uint2 g [[thread_position_in_grid]], constant ShineOld& u [[buffer(0)]], In edges [[texture(0)]], In glass [[texture(1)]], Out marks [[texture(2)]]) {
+    uint2 q = uint2(int2(g) - stackPad + u.place.at); float2 e = edges.read(q).xy; Around s; s.depth = e.x; s.outward = e.y > 8 ? float2(0) : float2(cos(e.y), sin(e.y));
+    float2 l = litOld(u.glass, s); marks.write(float4(l.x + l.y * glass.read(q).x), q);
+}
+// The rim (`rimmedOld`): the light it adds and how much it takes of what it falls on; the thin line, black, or white below 0; and the icon's shape.
+kernel void lightRimOld(uint2 p [[thread_position_in_grid]], constant Rim& u [[buffer(0)]], constant float* rim [[buffer(1)]], In shape [[texture(0)]], In field [[texture(1)]], In base [[texture(2)]], Out out [[texture(3)]]) {
+    float a = shape.read(p).a, to = dot(normalize(float2(p) + 0.5 - float2(shape.get_width(), shape.get_height()) / 2 + 1e-4), u.light), in = saturate(1 - around(p, field, a).depth / u.unit / rim[0]);
+    float hides = in * (rim[2] * saturate((to - 0.2) / 0.8) + rim[3] * saturate((-to - 0.4) / 0.6));
+    out.write(float4(in * rim[1] + 1.043 * hides, hides, base.read(p).a, a), p);
+}
+
+// That rim on something that covers `a` of the pixel.
+static float3 rimmedOn(bool mono, float3 c, float2 rim, float a) { c *= 1 - rim.y; return c + a * (mono ? float3(0, rim.x, rim.y) : float3(rim.x)); }
+static float3 linedOld(float3 c, float line) { return c * (1 - abs(line)) + max(-line, 0.0); }
+
+// A pixel of the view while a group is laid there. `keeps`: how much of the group stays by what is seen of it; `y`, `deep`: where in the group's
+// glass that is, for how much stays in the flat icon, where all of it goes by its topmost glass.
+struct LaidOld { float3 seen; float4 f, s; float m, keeps, y, deep; };
+static void overOld(thread LaidOld& r, float4 f, float own, float stays) {
+    float was = r.f.a; r.f = f; r.keeps = own + was > 1e-4 ? (own * stays + (1 - own) * was * r.keeps) / (own + (1 - own) * was) : stays;
+}
+static float staysOld(constant float* clear, float y, float deep) { return clear[0] > 0 ? 1 - clearOld(clear[0], y, deep) : 1; }
+
+// `lay` for this look.
+template <int inner> static bool layOld(constant View& v, constant Whole& whole, thread const Parts& t, Eye eye, int first, int i, float2 at, thread LaidOld& r) {
+    constant Sheet& l = t.sheets[i]; Spot o; if (!spot(l.from, at, o)) return false;
+    float2 q = (o.uv - l.part.xy) / l.part.zw, past = 8 / (l.part.zw * l.n); if (any(q < -past) || any(q > 1 + past)) return false;
+    if (inner) { o.dx *= eye.wide; o.dy *= eye.wide; }
+    float on = onCanvas(o), open = 1 - v.flat, rims = open * v.rims, through = open * v.through; if (on <= 0) return false;
+    float4 edge = 0; if (open > 0) edge = t.rim.sample(even, o.uv, gradient2d(o.dx, o.dy));
+    if (open > 0 && eye.in > 1e-3) on *= max(min(edge.a / eye.in, 1.0), eye.uncut);
+    float2 k = l.place.zw / l.part.zw, c = l.place.xy + q * l.place.zw; gradient2d d(o.dx * k, o.dy * k);
+    float4 a = t.fills.sample(even, c, d) * on; float own = min(a.a * l.piece.opacity, 1.0), deep = -1; constant float* clear = t.clear + 33 * l.group;
+    r.y = (o.uv.y * l.n - whole.fadeTop) / whole.fadeHeight;
+    float4 g = 0; if (l.has & 1) { g = t.glass.sample(even, c, d); if (g.y >= 0.5) deep = g.z; if (g.w >= 0.5) r.deep = deep; }
+    float stays = staysOld(clear, r.y, deep);
+    if (l.has & 1) {
+        float cover = g.x * on, is = g.y * on, n = l.has & 4 ? t.marks.sample(even, c, d).x * on : 0;
+        if (l.looks & 2 && is > 0.002) {
+            float2 q = clamp(o.uv * l.fine, 0.5, l.fine - 0.5) / float(t.soft.get_width()); float4 w = t.soft.sample(plain, q, l.soft);
+            if (w.a > 1e-4) {
+                r.seen = mix(r.seen, w.rgb / w.a, inner ? is * through : is);
+                // (A blur spreads the light on the edge of what is behind it.)
+                if (rims > 0 && any(edge.xy != 0)) r.seen = rimmedOn(v.mono, r.seen, max(edge.xy - t.rim.sample(even, o.uv, level(log2(6 * l.n / l.fine))).xy, 0.0) * rims * is, 1);
+                if (inner < 2 && l.looks & 4) {   // the glass of its group behind it, as it shows that
+                    float4 f = t.soft.sample(plain, q, l.soft + 1) / w.a; float m = t.soft.sample(plain, q, l.soft + 2).x / w.a; LaidOld s; s.seen = 0; s.f = 0; s.s = 0; s.m = 0; s.keeps = 1; s.y = 0; s.deep = -1;
+                    int end = i; while (end > first && !(t.sheets[end - 1].has & 1)) end--;
+                    int start = end; while (start > first && t.sheets[start - 1].has & 1) start--;
+                    for (int k = first; k < start; k++) layOld<2>(v, whole, t, eye, first, k, at, s);
+                    s.m = m + (1 - f.a) * s.m; overOld(s, f + (1 - f.a) * s.f, f.a, stays);
+                    for (int k = end; k < i; k++) layOld<2>(v, whole, t, eye, first, k, at, s);
+                    float by = is * through, stay = mix(r.f.a * r.keeps, s.f.a * s.keeps, by);
+                    r.f = mix(r.f, s.f, by); r.m = mix(r.m, s.m, by); r.keeps = r.f.a > 1e-4 ? stay / r.f.a : stays;
+                }
+            }
+        }
+        // It hides the light on the glass behind it, but while they are apart no more of that than its fill does.
+        r.m = n + r.m * (1 - cover * (1 - through * (1 - own * stays)));
+    }
+    // (Where the planes lie together a layer has the part of the group's shadow that those below it don't cast, else a whole one.)
+    if (l.has & 2) { float4 h = t.shades.sample(even, c, d); if (l.has & 8 && v.flat > 0) h = mix(h, t.joint.sample(even, c, d), v.flat); h *= on; r.s = h + (1 - open * h.a) * r.s; }
+    float2 rim = whole.mode == 0 ? edge.xy * rims * (l.piece.mode == 0 ? 1 : 1 - r.f.a) : 0;   // (what is blended shows the light below it)
+    if (!v.mono) { a.rgb = rimmedOn(false, a.rgb, rim, a.a); overOld(r, layered(l.piece, a, r.f), own, stays); return true; }
+    float4 f = layered(l.piece, float4(a.rgb * (1 - rim.y), a.a), float4(r.f.xxx, r.f.a));
+    f.yz = own * rim + (1 - own) * r.f.yz; overOld(r, f, own, stays); return true;
+}
+
+// `addGroupOld` for this. `clear[2]`: whether the group hides the thin line around the icon.
+static float4 groupedOld(constant View& v, constant Whole& u, constant float* clear, float line, LaidOld l) {
+    float keeps = mix(l.keeps, staysOld(clear, l.y, l.deep), v.flat); float4 f = l.f * u.opacity, s = l.s * u.opacity; line *= 1 - clear[2] * f.a; f *= keeps;
+    float3 only = v.mono ? float3(1, 0, 0) : float3(1), b = l.seen - (s.a - s.rgb) * only, c;
+    if (u.mode == 0 || u.mode == 6 || f.a < 0.001) c = f.rgb + (u.mode == 6 ? 1 : 1 - f.a) * b;
+    else { c = (1 - f.a) * b + f.a * mixed(u.mode, b, f.rgb / f.a); if (v.mono) c.yz = (1 - f.a) * b.yz + f.yz; }
+    if (u.mode == 9 && f.a >= 0.001) c = saturate(c);
+    return float4(c + l.m * u.opacity * only, line);
+}
+
+// `stackGatherAll` for this look.
+kernel void stackGatherAllOld(uint2 p [[thread_position_in_grid]], constant Sheet& u [[buffer(0)]], constant View& v [[buffer(1)]], constant Sheet* sheets [[buffer(2)]], constant Whole& whole [[buffer(3)]], constant float* clear [[buffer(4)]], constant Which& n [[buffer(5)]],
+    Tex fills [[texture(0)]], Tex shades [[texture(1)]], Tex glass [[texture(2)]], Tex marks [[texture(3)]], Tex bends [[texture(4)]], Tex rim [[texture(5)]], Tex below [[texture(6)]], Many soft [[texture(7)]], Tex joint [[texture(8)]], Out seen [[texture(9)]], Out colors [[texture(10)]], Out light [[texture(11)]]) {
+    Parts t = { fills, shades, glass, marks, bends, rim, below, soft, joint, sheets, clear };
+    p += uint2(u.startX, u.startY); float3 s = 0; float4 f = 0; float m = 0;
+    float2 mid = (float2(p) + 0.5) / u.fine, at = seenAt(u.to, mid), step = float2(0.5 / u.fine, 0);
+    Eye eye = { 1, pow(v.flat, 32), max(length(seenAt(u.to, mid + step.xy) - at), length(seenAt(u.to, mid + step.yx) - at)) };
+    for (int i = 0; i < 4; i++) {
+        at = seenAt(u.to, (float2(p) + (float2(i & 1, i >> 1) + 0.5) / 2) / u.fine); LaidOld r; r.seen = 0; r.f = 0; r.s = 0; r.m = 0; r.keeps = 1; r.y = 0; r.deep = -1;
+        for (int j = 0; j < 4; j++) r.seen += below.sample(plain, (at + (float2(j & 1, j >> 1) * 0.5 - 0.25) * eye.wide) / v.size).rgb / 4;
+        for (int k = n.first; k < n.i; k++) {   // (only the glass next to it: the layers before and after that lie where they are)
+            if (sheets[k].has & 1) layOld<1>(v, whole, t, eye, n.first, k, at, r);
+            else if (k + 1 < n.i && sheets[k + 1].has & 1) { r.f = 0; r.m = 0; r.keeps = 1; }
+        }
+        s += r.seen; f += r.f; m += r.m;
+    }
+    seen.write(float4(s / 4, 1), p); colors.write(f / 4, p); light.write(float4(m / 4, 0, 0, 0), p);
+}
+
+// `stack` for this look.
+kernel void stackOld(uint2 p [[thread_position_in_grid]], constant View& v [[buffer(0)]], constant Sheet* sheets [[buffer(1)]], constant Whole* groups [[buffer(2)]], constant float* clear [[buffer(3)]],
+    Tex fills [[texture(0)]], Tex shades [[texture(1)]], Tex glass [[texture(2)]], Tex marks [[texture(3)]], Tex bends [[texture(4)]], Tex base [[texture(5)]], Tex rim [[texture(6)]], Tex below [[texture(7)]], Many soft [[texture(8)]], Tex joint [[texture(9)]], Out out [[texture(10)]]) {
+    float2 at = float2(p) + 0.5; float4 c, r = 0; Spot o; float open = 1 - v.flat;
+    float square = 0; if (spot(sheets[0].from, at, o)) { square = onCanvas(o); r = rim.sample(even, o.uv, gradient2d(o.dx, o.dy)); r.a *= square; }
+    float in = mix(1, r.a, v.flat), uncut = pow(v.flat, 32); float3 last = r.xyz * (in > 1e-3 ? r.a / in * v.flat : 0);   // (as in `stack`)
+    if (v.begins) {
+        c = float4(v.mono ? float3(0) : v.stage, 1); float here = max(in > 1e-3 ? min(r.a / in, 1.0) : 0, square * uncut);
+        if (here > 0) {
+            float3 b = rimmedOn(v.mono, base.sample(even, o.uv, gradient2d(o.dx, o.dy)).rgb, r.xy * open, 1);
+            c.rgb = mix(c.rgb, v.mono ? b : linedOld(b, r.z * open), here);
+        }
+    } else c = below.read(p);
+    Parts t = { fills, shades, glass, marks, bends, rim, below, soft, joint, sheets, clear }; Eye eye = { in, uncut, 1 };
+    for (int i = max(v.first, 1); i < v.last;) {
+        int g = sheets[i].group, first = i; LaidOld l; l.seen = c.rgb; l.f = 0; l.s = 0; l.m = 0; l.keeps = 1; l.y = 0; l.deep = -1; bool hit = false;
+        for (; i < v.last && sheets[i].group == g; i++) hit = layOld<0>(v, groups[g], t, eye, first, i, at, l) || hit;
+        if (hit) c = groupedOld(v, groups[g], clear + 33 * g, c.w, l);
+    }
+    if (!v.ends) { out.write(c, p); return; }
+    if (in <= 0) { out.write(float4(v.stage, 1), p); return; }
+    if (v.mono) {
+        // On the plate it goes from that to the tint, and further. Beside it the stage takes the plate's place, and shadows darken that.
+        float3 b = v.plate * v.tint, on = b + (v.tint - b) * c.x, off = v.stage * (1 + min(c.x, 0.0)) + (v.tint - v.stage) * saturate(c.x) + v.tint * max(c.x - 1, 0.0);
+        c.rgb = mix(off - c.z * v.stage, on - c.z * b, r.a / in) + c.y;
+    }
+    c.rgb = toCoded(back * toLinear(max(toCoded(toP3 * toLinear(rimmedOn(false, c.rgb, last.xy, 1))), 0.0)));   // (as in `rimmedOld`)
+    out.write(float4(mix(v.stage, v.mono ? c.rgb : linedOld(c.rgb, last.z * c.w), in), 1), p);
+}

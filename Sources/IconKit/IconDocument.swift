@@ -12,7 +12,7 @@ public enum Appearance: String, CaseIterable, Sendable {
 
 /// The look an icon is drawn in: Apple gave its icons a new one with iOS 27 and macOS 27.
 public enum Generation: Int, CaseIterable, Sendable {
-    /// As iOS 26 draws icons. Only `IconView` and `IconRenderer` know it so far: `IconStack` draws every icon in the newer one.
+    /// As iOS 26 draws icons.
     case ios26 = 26
     case ios27 = 27
 

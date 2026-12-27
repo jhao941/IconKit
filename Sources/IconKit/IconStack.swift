@@ -58,17 +58,21 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
 
     /// `pixels`: the canvas's side in the layers' pictures, about as large as it is in the view.
     public init(_ doc: IconDocument, pixels n: Int = 1024, _ r: IconRenderer) throws {   // (`r` isn't needed any more once this is done, but for its shaders)
-        var doc = doc; doc.generation = .ios27   // (the only look it knows)
         document = doc; pixels = n; self.r = r
-        try r.kernels.ready(Self.steps.subtracting(Self.deepSteps))
-        let mono = doc.appearance.isMono, side = Double(n)
+        let mono = doc.appearance.isMono, side = Double(n), old = doc.generation == .ios26
+        try r.kernels.ready(old ? Self.oldSteps.subtracting(Self.deepSteps).union(Self.sharedSteps) : Self.steps.subtracting(Self.deepSteps))
         // Which layers there are, and the part of the canvas each takes with its shadow.
         var parts: [(group: Int, layer: Int, from: SIMD2<Int32>, size: (Int, Int))] = []
         for (gi, g) in doc.groups.enumerated() where g.visible && g.opacity > 0 {
             for (li, l) in g.layers.enumerated() where l.visible && (l.opacity > 0 || l.glass) {
                 guard var e = Artwork.filled(l, in: g) else { continue }
-                let shaded = l.glass && g.shadow != .none, out = shaded ? 46.0 : 8
-                e = CGRect(x: e.minX - out, y: e.minY - out, width: e.width + 2 * out, height: e.height + 2 * out + (shaded ? Look.shadowOffset : 0))
+                if old {
+                    let reach = g.shadow != .none ? Look.oldShadowSigma * Look.oldShadowReach + 4 : 8, off = g.shadow != .none ? Look.oldShadowOffset : 0
+                    e = e.insetBy(dx: -8, dy: -8).union(e.insetBy(dx: -reach, dy: -reach).offsetBy(dx: off, dy: off))
+                } else {
+                    let shaded = l.glass && g.shadow != .none, out = shaded ? 46.0 : 8
+                    e = CGRect(x: e.minX - out, y: e.minY - out, width: e.width + 2 * out, height: e.height + 2 * out + (shaded ? Look.shadowOffset : 0))
+                }
                 e = CGRect(x: e.minX * side / IconDocument.canvas, y: e.minY * side / IconDocument.canvas, width: e.width * side / IconDocument.canvas, height: e.height * side / IconDocument.canvas).integral.intersection(CGRect(x: 0, y: 0, width: n, height: n))
                 guard !e.isEmpty else { continue }
                 parts.append((gi, li, SIMD2(Int32(e.minX), Int32(e.minY)), (Int(e.width), Int(e.height))))
@@ -76,12 +80,16 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
         }
         let (places, wide, high) = Self.pack(parts.map(\.size))
         func atlas(_ f: MTLPixelFormat, _ k: Int = 1, small: Bool = true) throws -> MTLTexture { try Self.texture(r.device, f, wide / k, high / k, small: small) }
-        fills = try atlas(.rgba16Float); shades = try atlas(.rgba16Float, 2); glass = try atlas(.rg8Unorm); marks = try atlas(.rgba8Unorm)
+        fills = try atlas(.rgba16Float); shades = try atlas(.rgba16Float, 2); glass = try atlas(old ? .rgba8Unorm : .rg8Unorm); marks = try atlas(old ? .r16Float : .rgba8Unorm)
         edges = try atlas(.rg16Float, small: false)
-        bends = try parts.contains { doc.groups[$0.group].refraction != 0 && doc.groups[$0.group].layers[$0.layer].glass } ? atlas(.rgba16Float, small: false) : nil
-        // Those under another glass of their group.
+        bends = try !old && parts.contains { doc.groups[$0.group].refraction != 0 && doc.groups[$0.group].layers[$0.layer].glass } ? atlas(.rgba16Float, small: false) : nil
+        // Those under another glass of their group; in generation 26 those over any other of its layers.
         let under = Set(parts.indices.filter { i in
             let p = parts[i], g = doc.groups[p.group]
+            if old {
+                guard g.shadow != .none, let e = Artwork.filled(g.layers[p.layer], in: g) else { return false }
+                return parts.contains { $0.group == p.group && $0.layer < p.layer && Artwork.filled(g.layers[$0.layer], in: g)?.intersects(e) == true }
+            }
             guard g.shadow != .none, g.individual, g.layers[p.layer].glass, let e = Artwork.extent(g.layers[p.layer], in: g) else { return false }
             return parts.contains { $0.group == p.group && $0.layer > p.layer && g.layers[$0.layer].glass && Artwork.extent(g.layers[$0.layer], in: g)?.intersects(e) == true }
         })
@@ -91,44 +99,46 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
         sheets = [Sheet()]; homes = [(-1, Place(from: .zero, at: .zero), (0, 0))]
 
         // The background and the icon's shape.
-        let first = try Steps(r, n), ground = try r.plate(doc, first)
+        let first = try Steps(r, n, doc.generation), ground = try r.plate(doc, first)
         frame = try r.frame(doc, first)
-        first.run("copy", [ground, base]); first.hold([frame.shape, frame.field])
+        if old { var mono: Int32 = mono ? 1 : 0; first.run("placeBaseOld", [ground, try r.line(doc, first) ?? first.nothing, base], &mono) } else { first.run("copy", [ground, base]) }
+        first.hold([frame.shape, frame.field])
         let bottom = base
         try first.finish { Self.shrink([bottom], $0) }
 
         var next = 0, of: [SIMD2<Int>: Int] = [:]
-        for p in parts where Self.cover(of: p.layer, in: doc.groups[p.group]) == nil { next += 1; of[SIMD2(p.group, p.layer)] = next }
+        for p in parts where Self.cover(of: p.layer, in: doc.groups[p.group], doc.generation) == nil { next += 1; of[SIMD2(p.group, p.layer)] = next }
         // Each group's layers. (A few at a time where none lies on another: every one needs some textures as large as the canvas until it is done.)
         for gi in doc.groups.indices {
             let own = parts.indices.filter { parts[$0].group == gi }, g = doc.groups[gi]
             guard !own.isEmpty else { continue }
-            let joined = !g.individual && own.count(where: { g.layers[parts[$0].layer].glass }) > 1
+            let joined = !old && !g.individual && own.count(where: { g.layers[parts[$0].layer].glass }) > 1
             let number = groups.count, vector = g.layers.contains { $0.visible && $0.glass && $0.isVector }
             let (end, fade) = IconRenderer.whole(g, g.layers.filter { $0.visible && $0.glass }.compactMap { Artwork.extent($0, in: g) }, of: doc, Float(side / IconDocument.canvas))
-            groups.append(end); fades += fade
+            groups.append(end)
+            fades += old ? fade + [IconRenderer.hidesLine(g) ? 1 : 0] + [Float](repeating: 0, count: 30) : fade   // (33 for each group)
             blurs.append(g.blur > 0 ? Look.blur * g.blur / IconDocument.canvas : 0)
             let coloured = g.shadow == .layerColor && !mono
             let count = joined || own.contains(where: under.contains) ? own.count : 4
             for some in stride(from: 0, to: own.count, by: count).map({ Array(own[$0..<min($0 + count, own.count)]) }) {
-                let layers = some.map { g.layers[parts[$0].layer] }, s = try Steps(r, n)
+                let layers = some.map { g.layers[parts[$0].layer] }, s = try Steps(r, n, doc.generation)
                 nonisolated(unsafe) var made = [Artwork?](repeating: nil, count: some.count); let lock = NSLock()
-                DispatchQueue.concurrentPerform(iterations: some.count) { i in let a = Artwork(layers[i], in: g, pixels: n, grey: mono); lock.withLock { made[i] = a } }
+                DispatchQueue.concurrentPerform(iterations: some.count) { i in let a = Artwork(layers[i], in: g, pixels: n, grey: mono, look: doc.generation); lock.withLock { made[i] = a } }
                 var pictures: [(art: MTLTexture, shape: MTLTexture, caster: MTLTexture)?] = []
                 for a in made {
                     guard let a else { pictures.append(nil); continue }
                     let t = try s.upload(a.context)
-                    pictures.append((t, try a.shape.map(s.upload) ?? t, try a.caster.map(s.upload) ?? t))
+                    pictures.append((t, try a.shape.map(s.upload) ?? t, try (old ? nil : a.caster).map(s.upload) ?? t))
                 }
                 // Combined: the group's glass is one piece, and each layer has its part of the light on that.
                 var whole: IconRenderer.Glasses?
-                let all = some.indices.filter { layers[$0].glass && made[$0] != nil }
-                if joined, let start = all.first {
+                let glassy = some.indices.filter { layers[$0].glass && made[$0] != nil }
+                if joined, let start = glassy.first {
                     var one = pictures[start]!.shape
-                    if vector { for i in all.dropFirst() { try s.redraw(&one) { s.run("join", [pictures[i]!.shape, $0, $1]) } } }
-                    whole = try r.piece(one, all.dropFirst().reduce(made[start]!.ends) { pointwiseMax($0, made[$1]!.ends) }, layers.allSatisfy { !$0.glass || $0.isVector }, g, s)
+                    if vector { for i in glassy.dropFirst() { try s.redraw(&one) { s.run("join", [pictures[i]!.shape, $0, $1]) } } }
+                    whole = try r.piece(one, glassy.dropFirst().reduce(made[start]!.ends) { pointwiseMax($0, made[$1]!.ends) }, layers.allSatisfy { !$0.glass || $0.isVector }, g, s)
                 }
-                var deepest = s.nothing, casts: [() throws -> Void] = []
+                var deepest = s.nothing, casts: [() throws -> Void] = [], all = s.nothing   // (all: the fills so far, for the shadow they cast in generation 26)
                 for (i, l) in layers.enumerated() {
                     guard let a = made[i], let p = pictures[i] else { continue }
                     let part = parts[some[i]], at = places[some[i]], home = Place(from: part.from, at: at), room = (part.size.0 + 2 * Self.pad, part.size.1 + 2 * Self.pad)
@@ -138,7 +148,34 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
                     sheet.piece = IconRenderer.Piece(opacity: Float(l.opacity), mode: Int32(l.blend.rawValue), grey: mono ? 1 : 0, masked: !l.isVector && l.fill != .artwork ? 1 : 0)
                     sheet.group = Int32(number); sheet.n = Float(n)
                     s.run("placeFills", [p.art, fills], &place, over: room)
-                    if l.glass {
+                    if old {
+                        if l.glass {
+                            let piece = try r.piece(p.shape, a.ends, l.isVector, g, s, old: true)
+                            var depth = DepthOld(place: home, unit: s.unit, reach: Float(Look.oldClearEdge))
+                            s.run("placeGlassOld", [piece.shape, piece.field, edges, glass], &depth, over: room)
+                            s.drop(piece.field)
+                            sheet.has = g.specular == .off ? 1 : 5
+                            if g.blur > 0 { sheet.looks = 2 }
+                        }
+                        if g.shadow != .none, g.shadowOpacity > 0, l.opacity > 0 {
+                            // The group casts one shadow, all its layers together. Each has what it adds to that, and one of its own for when they are apart.
+                            let half = (part.size.0 / 2 + 1 + Self.pad, part.size.1 / 2 + 1 + Self.pad), before = all; var alone = try s.texture()
+                            s.run("addLayer", [p.art, s.nothing, alone], &sheet.piece)
+                            let shade = try r.castOld(by: alone, coloured, g.shadowOpacity, s)
+                            s.run("placeShadow", [shade, shades], &place, over: half); s.drop(shade)
+                            sheet.has |= 2
+                            if own.contains(where: under.contains) {
+                                all = try s.texture(); s.run("addLayer", [p.art, before, all], &sheet.piece)
+                                if let joint, under.contains(some[i]) {
+                                    let more = try r.castOld(by: all, more: before, coloured, g.shadowOpacity, s)
+                                    s.run("placeShadow", [more, joint], &place, over: half); s.drop(more)
+                                    sheet.has |= 8
+                                }
+                                s.drop(before)
+                            }
+                            s.drop(alone); alone = s.nothing
+                        }
+                    } else if l.glass {
                         let piece = try whole ?? r.piece(p.shape, a.ends, l.isVector, g, s)
                         var depth = Depth(place: home, unit: s.unit, joined: whole == nil ? 0 : 1)
                         s.run("placeGlass", [p.shape, piece.shape, piece.field, edges, glass], &depth, over: room)
@@ -169,9 +206,9 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
                         if some.contains(where: under.contains) { try s.redraw(&deepest) { s.run("deepen", [piece.field, piece.shape, $0, $1]) } }
                         if whole == nil { ([piece.field] + [piece.ways].compactMap { $0 }).forEach(s.drop) }
                     }
-                    if sheet.looks != 0, let first = sheets.firstIndex(where: { $0.group == sheet.group }), sheets[first...].contains(where: { $0.has & 1 != 0 }), !Self.solid(l, in: g) { over[sheets.count] = first }
+                    if sheet.looks != 0, let first = sheets.firstIndex(where: { $0.group == sheet.group }), sheets[first...].contains(where: { $0.has & 1 != 0 }), !Self.solid(l, in: g, doc.generation) { over[sheets.count] = first }
                     sheets.append(sheet); homes.append((gi, home, part.size))
-                    planes.append(of[SIMD2(gi, Self.cover(of: part.layer, in: g) ?? part.layer)] ?? 0)
+                    planes.append(of[SIMD2(gi, Self.cover(of: part.layer, in: g, doc.generation) ?? part.layer)] ?? 0)
                 }
                 try casts.forEach { try $0() }
                 try s.finish()
@@ -181,27 +218,29 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
         Self.shrink([fills, shades, glass] + [joint].compactMap { $0 }, c)
         c.commit(); c.waitUntilCompleted()
         r.clear()
-        if !over.isEmpty { try r.kernels.ready(Self.deepSteps) }
+        if !over.isEmpty { try r.kernels.ready(old ? ["stackGatherAllOld"] : Self.deepSteps.subtracting(Self.oldSteps)) }
     }
 
     /// The steps on the GPU only this takes, the last two only where glass lies over glass in a group.
-    static let steps: Set = ["placeFills", "placeShadow", "placeGlass", "placeWays", "lightLayer", "lightRim", "copy", "stackGather", "stackBlur", "stack", "stackGatherAll", "stackThrough"]
-    private static let deepSteps: Set = ["stackGatherAll", "stackThrough"]
+    static let steps = sharedSteps.union(["placeGlass", "placeWays", "lightLayer", "lightRim", "copy", "stack", "stackGatherAll", "stackThrough"])
+    /// The same in generation 26, without what it shares.
+    static let oldSteps: Set = ["placeBaseOld", "moreOld", "placeGlassOld", "lightLayerOld", "lightRimOld", "stackOld", "stackGatherAllOld"]
+    private static let sharedSteps: Set = ["placeFills", "placeShadow", "stackGather", "stackBlur"], deepSteps: Set = ["stackGatherAll", "stackThrough", "stackGatherAllOld"]
 
     /// The opaque copy of itself a layer lies under in its group: it stays with that, as it shows nothing but its shadow. (Some icons have such a
     /// pair for Tinted, where one of them is clear.)
-    private static func cover(of i: Int, in g: IconDocument.Group) -> Int? {
+    private static func cover(of i: Int, in g: IconDocument.Group, _ look: Generation) -> Int? {
         let l = g.layers[i]
         return !l.isVector ? nil : g.layers.indices.dropFirst(i + 1).last { k in
             let o = g.layers[k]
-            guard o.visible, o.opacity >= 1, o.blend == .normal, o.image == l.image, o.symbol == l.symbol, o.offset == l.offset, o.scale == l.scale, let c = o.fill.colors(.ios27) else { return false }
+            guard o.visible, o.opacity >= 1, o.blend == .normal, o.image == l.image, o.symbol == l.symbol, o.offset == l.offset, o.scale == l.scale, let c = o.fill.colors(look) else { return false }
             return min(c.0.a, c.1.a) >= 1
         }
     }
 
     /// Whether nothing shows through a layer, whatever it is drawn over.
-    private static func solid(_ l: IconDocument.Layer, in g: IconDocument.Group) -> Bool {
-        guard l.isVector, l.opacity >= 1, l.blend == .normal, g.translucency == 0, let c = l.fill.colors(.ios27) else { return false }
+    private static func solid(_ l: IconDocument.Layer, in g: IconDocument.Group, _ look: Generation) -> Bool {
+        guard l.isVector, l.opacity >= 1, l.blend == .normal, g.translucency == 0, let c = l.fill.colors(look) else { return false }
         return min(c.0.a, c.1.a) >= 1
     }
 
@@ -209,7 +248,7 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
     /// layer has while they are apart; with 0 only the lowest plane has any, and over the others it comes when they lie on each other again.
     /// `through`: how much a glass shows of another behind it in its group while they are apart, its edges, its light and what it bends; with
     /// 0 it hides them, as in the flat icon.
-    public func render(_ camera: Camera, size: (width: Int, height: Int), light: Double = 0, tint: RGBA = Look.tint, stage: RGBA = RGBA(0.36, 0.36, 0.36), rims: Double = 1, through: Double = 1) throws -> CGImage {
+    public func render(_ camera: Camera, size: (width: Int, height: Int), light: Double? = nil, tint: RGBA = Look.tint, stage: RGBA = RGBA(0.36, 0.36, 0.36), rims: Double = 1, through: Double = 1) throws -> CGImage {
         let out = try Self.texture(r.device, .rgba16Float, size.width, size.height, small: false, shared: true)
         guard let c = r.queue.makeCommandBuffer() else { throw IconRenderer.Failure.noMemory }
         try draw(camera, to: out, c, light: light, tint: tint, stage: stage, rims: rims, through: through)
@@ -220,15 +259,16 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
         guard let k = CGContext(data: nil, width: size.width, height: size.height, bitsPerComponent: 16, bytesPerRow: size.width * 8, space: Colors.extendedSRGB, bitmapInfo: Artwork.info), let bytes = k.data else { throw IconRenderer.Failure.noMemory }
         out.getBytes(bytes, bytesPerRow: k.bytesPerRow, from: MTLRegionMake2D(0, 0, size.width, size.height), mipmapLevel: 0)
         guard let i = k.makeImage() else { throw IconRenderer.Failure.noMemory }
-        if #available(macOS 15, iOS 18, *) { return CGImageCreateCopyWithContentHeadroom(1.2, i) ?? i }
+        if #available(macOS 15, iOS 18, *) { return CGImageCreateCopyWithContentHeadroom(document.generation == .ios26 ? 1 : 1.2, i) ?? i }   // (as `IconRenderer`)
         return i
     }
     func commands() -> MTLCommandBuffer? { r.queue.makeCommandBuffer() }
     /// How long the last picture took the GPU, in ms.
     public private(set) var time = 0.0
 
-    /// Draws the view into a texture the GPU may write to, in extended sRGB, brighter than white in places (some 1.2).
-    public func draw(_ camera: Camera, to out: MTLTexture, _ commands: MTLCommandBuffer, light: Double = 0, tint: RGBA = Look.tint, stage: RGBA = RGBA(0.36, 0.36, 0.36), rims: Double = 1, through: Double = 1) throws {
+    /// Draws the view into a texture the GPU may write to, in extended sRGB, brighter than white in places (some 1.2; 1.9 in generation 26).
+    public func draw(_ camera: Camera, to out: MTLTexture, _ commands: MTLCommandBuffer, light: Double? = nil, tint: RGBA = Look.tint, stage: RGBA = RGBA(0.36, 0.36, 0.36), rims: Double = 1, through: Double = 1) throws {
+        let light = light ?? document.light, old = document.generation == .ios26
         if lit != light { try shine(light, commands); lit = light }
         let look = document.appearance, size = SIMD2(Double(out.width), Double(out.height)), top = Double(planes.max() ?? 0), side = camera.zoom * min(size.x, size.y)
         for i in sheets.indices {
@@ -291,7 +331,7 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
             e.setBytes(&view, length: MemoryLayout<View>.stride, index: 0); e.setBuffer(about, offset: 0, index: 1)
             e.setBytes(whole, length: MemoryLayout<IconRenderer.Whole>.stride * whole.count, index: 2); e.setBytes(clear, length: clear.count * 4, index: 3)
             let all = [fills, shades, glass, marks, bends ?? none, base, rim, below, soft ?? many, joint ?? none, to]
-            go("stack", all, out.width, out.height)
+            go(old ? "stackOld" : "stack", all, out.width, out.height)
             if let (low, high) = bent { go("stackThrough", all, Int(high.x - low.x), Int(high.y - low.y)) }
             below = to
             guard !last else { break }
@@ -310,7 +350,7 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
                     var which = SIMD2(Int32(over[i]!), Int32(i)), end = whole[Int(sheet.group)]
                     e.setBuffer(about, offset: 0, index: 2); e.setBytes(&end, length: MemoryLayout<IconRenderer.Whole>.stride, index: 3)
                     e.setBytes(clear, length: clear.count * 4, index: 4); e.setBytes(&which, length: MemoryLayout<SIMD2<Int32>>.stride, index: 5)
-                    go("stackGatherAll", [fills, shades, glass, marks, bends ?? none, rim, below, soft, joint ?? none] + pictures, all.w, all.h)
+                    go(old ? "stackGatherAllOld" : "stackGatherAll", [fills, shades, glass, marks, bends ?? none, rim, below, soft, joint ?? none] + pictures, all.w, all.h)
                 } else { go("stackGather", [below, bends ?? none, loose[0]], all.w, all.h) }
                 e.setBytes(bell, length: bell.count * 4, index: 1)
                 for (k, picture) in pictures.enumerated() {
@@ -328,12 +368,30 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
     private func shine(_ light: Double, _ commands: MTLCommandBuffer) throws {
         guard let e = commands.makeComputeCommandEncoder() else { throw IconRenderer.Failure.noMemory }
         let toward = SIMD2<Float>(Float(sin(light)), Float(-cos(light))), threads = MTLSize(width: 16, height: 16, depth: 1), unit = Float(Double(pixels) / IconDocument.canvas)
-        e.setComputePipelineState(r.kernels["lightLayer"]!); e.setTexture(edges, index: 0); e.setTexture(glass, index: 1); e.setTexture(marks, index: 2)
+        let old = document.generation == .ios26, points = Double(pixels)   // (as if it was shown at 1x: always one of the large ones, which look alike)
+        e.setComputePipelineState(r.kernels[old ? "lightLayerOld" : "lightLayer"]!); e.setTexture(edges, index: 0); e.setTexture(glass, index: 1); e.setTexture(marks, index: 2)
         for i in sheets.indices where sheets[i].has & 4 != 0 {
-            guard let g = IconRenderer.light(document.groups[homes[i].group], of: document, pixels: pixels, toward) else { continue }
-            var shine = Shine(glass: g, place: homes[i].place)
-            e.setBytes(&shine, length: MemoryLayout<Shine>.stride, index: 0)
+            let group = document.groups[homes[i].group], place = homes[i].place
+            if old {
+                guard let g = IconRenderer.lightOld(group, of: document, unit: unit, points: points, toward) else { continue }
+                var shine = ShineOld(glass: g, place: place)
+                e.setBytes(&shine, length: MemoryLayout<ShineOld>.stride, index: 0)
+            } else {
+                guard let g = IconRenderer.light(group, of: document, pixels: pixels, toward) else { continue }
+                var shine = Shine(glass: g, place: place)
+                e.setBytes(&shine, length: MemoryLayout<Shine>.stride, index: 0)
+            }
             e.dispatchThreads(MTLSize(width: homes[i].size.0 + 2 * Self.pad, height: homes[i].size.1 + 2 * Self.pad, depth: 1), threadsPerThreadgroup: threads)
+        }
+        if old {
+            var on = IconRenderer.Rim(unit: unit, light: toward, line: 0), rim4 = IconRenderer.rimOld(document, points)
+            e.setComputePipelineState(r.kernels["lightRimOld"]!)
+            e.setBytes(&on, length: MemoryLayout<IconRenderer.Rim>.stride, index: 0); e.setBytes(&rim4, length: rim4.count * 4, index: 1)
+            for (i, t) in [frame.shape, frame.field, base, rim].enumerated() { e.setTexture(t, index: i) }
+            e.dispatchThreads(MTLSize(width: pixels, height: pixels, depth: 1), threadsPerThreadgroup: threads)
+            e.endEncoding()
+            Self.shrink([marks, rim], commands)
+            return
         }
         let edge = Look.rim(document.appearance, pixels)
         var on = IconRenderer.Plate(unit: unit, screened: 0, light: toward, plate: .zero, tint: .zero, glass: 0, sharp: Float(edge.sharp), soft: Float(edge.soft), dark: Float(edge.dark), darkReach: Float(edge.darkReach))
@@ -385,7 +443,9 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
     // As the shaders lay them out.
     struct Place { var from: SIMD2<Int32>, at: SIMD2<Int32> }
     private struct Depth { var place: Place, unit: Float, joined: Int32 }
+    private struct DepthOld { var place: Place, unit: Float, reach: Float }
     private struct Shine { var glass: IconRenderer.Glass, place: Place }
+    private struct ShineOld { var glass: IconRenderer.GlassOld, place: Place }
     private struct Soften { var way: SIMD2<Int32>, start: SIMD2<Int32>, size: Int32, reach: Int32, slice: Int32, onPlate: Int32 }
     private struct View { var first: Int32 = 0, last: Int32 = 0, begins: Int32 = 0, ends: Int32 = 0, mono: Int32, screened: Int32, size: SIMD2<Float>, stage: SIMD3<Float>, plate: SIMD3<Float>, tint: SIMD3<Float>, flat: Float, rims: Float, through: Float, low = SIMD2<Int32>.zero, high = SIMD2<Int32>.zero }
     private struct Sheet {

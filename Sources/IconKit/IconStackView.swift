@@ -19,17 +19,18 @@ public struct IconStackView: View, Animatable {
 
     @Environment(\.colorScheme) private var scheme
 
-    /// `appearance`: nil follows the app, Default or Dark. `tint`: Tinted's colour, its opacity how strong it is. `light`: where the
-    /// light comes from, clockwise from the top. `stage`: what lies behind it all; not see-through. `rimOnLayers`: whether every layer that
-    /// reaches the icon's edge has its bright rim while they are apart; if not only the background has it, and it fades in over the others
-    /// as they come to lie on each other. `glassThroughGlass`: whether a glass shows another one behind it in its group while they are apart,
-    /// its edges, its light and what it bends; if not it hides them, as it does in the flat icon.
-    public init(_ icon: URL, camera: IconStack.Camera = .init(), appearance: Appearance? = nil, tint: Color? = nil, light: Angle = .zero, stage: Color = Color(.sRGB, white: 0.36), rimOnLayers: Bool = true, glassThroughGlass: Bool = true) {
-        self.init(.file(icon), camera, appearance, tint, light, stage, rimOnLayers, glassThroughGlass)
+    /// `appearance`: nil follows the app, Default or Dark. `generation`: the look of iOS 26 or the one since. `matching`: whether the light comes
+    /// from where it does on the Home Screen or in Icon Composer, which only differ in the look of iOS 26. `tint`: Tinted's colour, its opacity how
+    /// strong it is. `light`: where the light comes from, clockwise from the top; nil: as that look has it there. `stage`: what lies behind it all;
+    /// not see-through. `rimOnLayers`: whether every layer that reaches the icon's edge has its bright rim while they are apart; if not only the
+    /// background has it, and it fades in over the others as they come to lie on each other. `glassThroughGlass`: whether a glass shows another one
+    /// behind it in its group while they are apart, its edges, its light and what it bends; if not it hides them, as it does in the flat icon.
+    public init(_ icon: URL, camera: IconStack.Camera = .init(), appearance: Appearance? = nil, generation: Generation = .ios27, matching place: IconPlace = .homeScreen, tint: Color? = nil, light: Angle? = nil, stage: Color = Color(.sRGB, white: 0.36), rimOnLayers: Bool = true, glassThroughGlass: Bool = true) {
+        self.init(.file(icon, generation), camera, appearance, tint, light ?? .radians(generation.light(place)), stage, rimOnLayers, glassThroughGlass)
     }
-    /// An SF Symbol on a colour, as in Settings. (Here its highlights are brighter than white.)
-    public init(_ icon: SymbolIcon, camera: IconStack.Camera = .init(), appearance: Appearance? = nil, tint: Color? = nil, light: Angle = .zero, stage: Color = Color(.sRGB, white: 0.36), rimOnLayers: Bool = true, glassThroughGlass: Bool = true) {
-        self.init(.symbol(icon), camera, appearance, tint, light, stage, rimOnLayers, glassThroughGlass)
+    /// An SF Symbol on a colour, as in Settings, whose light it always has. (Here its highlights are brighter than white.)
+    public init(_ icon: SymbolIcon, camera: IconStack.Camera = .init(), appearance: Appearance? = nil, generation: Generation = .ios27, tint: Color? = nil, light: Angle? = nil, stage: Color = Color(.sRGB, white: 0.36), rimOnLayers: Bool = true, glassThroughGlass: Bool = true) {
+        self.init(.symbol(icon, generation), camera, appearance, tint, light ?? .radians(generation.light(.iconComposer)), stage, rimOnLayers, glassThroughGlass)
     }
     private init(_ icon: Subject, _ camera: IconStack.Camera, _ appearance: Appearance?, _ tint: Color?, _ light: Angle, _ stage: Color, _ rimOnLayers: Bool, _ glassThroughGlass: Bool) {
         self.icon = icon; self.camera = camera; self.appearance = appearance; self.tint = tint; self.light = light.radians; self.stage = stage; rims = rimOnLayers ? 1 : 0; through = glassThroughGlass ? 1 : 0
@@ -83,7 +84,7 @@ struct StackScene: Equatable, Sendable { var icon: Subject, appearance: Appearan
         guard let r = Self.renderer else { return }
         metal.device = r.device; metal.pixelFormat = .rgba16Float; metal.framebufferOnly = false
         metal.colorspace = CGColorSpace(name: CGColorSpace.extendedSRGB)
-        // (Highlights are a little brighter than white. Where the screen has no room for that they are cut, the rest stays as it is.)
+        // (Highlights are brighter than white. Where the screen has no room for that they are cut, the rest stays as it is.)
         if #available(iOS 26, macOS 26, *) { metal.preferredDynamicRange = .high; metal.contentsHeadroom = 1.2; metal.toneMapMode = .never } else { metal.wantsExtendedDynamicRangeContent = true }
     }
 
@@ -100,6 +101,7 @@ struct StackScene: Equatable, Sendable { var icon: Subject, appearance: Appearan
         Task {
             let made = await Task.detached(priority: .userInitiated) { try? IconStack(key.icon.document(key.appearance), pixels: key.pixels, IconRenderer(like: first)) }.value
             guard wanted == key else { return }
+            if #available(iOS 26, macOS 26, *) { metal.contentsHeadroom = key.icon.generation == .ios26 ? Look.oldHeadroom : 1.2 }
             stack = made; refresh()
         }
     }

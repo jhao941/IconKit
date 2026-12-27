@@ -168,13 +168,16 @@ the median, and how many icons are under 2 levels.
 ## Layers in 3D
 
 **Closed.** When the layers of an icon lie flat, they differ from the flat icon by
-0.03 level (median) and 0.20 level at most, at 512 pixels.
+0.03 level (median) and 0.20 level at most, at 512 pixels. In the look of iOS 26, it’s
+0.02 and 0.12 level with the light of Settings, and 0.02 and 0.13 with that of the Home
+Screen, where values above white were compared too. No single pixel differs by more than 4
+levels there.
 
 **Open.** The system has no picture of an icon with its layers apart. The closest
 comparison is the 3D view in Vitro, which draws with the system’s own glass:
 eight icons in Default, seen from four sides, differ by 0.87 level on average and
 1.67 at most. This was measured before IconKit showed glass through glass. The
-other appearances were compared by eye only.
+other appearances were compared by eye only, and so was the look of iOS 26.
 
 **Rim on every layer.** With `rimOnLayers`, the outer edge of a closed icon differs
 from the flat icon by 0.06 to 0.14 level on average, depending on the
@@ -251,6 +254,9 @@ level on average at most, in 64 pictures.
 | Mac, 1400 × 1500 pixels, 40 icons with glass through glass | 3.4 ms | 6.7 ms |
 | The same, with `glassThroughGlass` off | 3.0 ms | 4.5 ms |
 | iPad, 2420 × 1668 pixels, 76 views, before glass through glass | 2.3 ms | 5.5 ms |
+
+In the look of iOS 26, 38 icons take about as long as in that of iOS 27: 1.5 ms instead of
+1.9 for each frame on the Mac, and 65 ms instead of 61 to prepare (medians).
 
 When the light turns as well, the worst case is 8.6 ms on the Mac, and the iPad needs
 up to 1.5 ms more. Preparing an icon takes 60 to 210 ms and 90 to 220 MB of memory

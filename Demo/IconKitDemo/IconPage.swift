@@ -32,7 +32,7 @@ struct IconPage: View {
             AppearanceSection(style: $style, canFade: false) { appearance in
                 IconView(library.selection.url, appearance: appearance, generation: look, tint: style.tint)
             }
-            if layers.isApart, look.hasLayers {
+            if layers.isApart {
                 LayerSection(layers: $layers)
             }
         }
@@ -44,11 +44,6 @@ struct LayerOptions: Equatable {
     var camera = IconStack.Camera.start
     var rimOnLayers = true
     var glassThroughGlass = true
-}
-
-private extension Generation {
-    /// Whether `IconStackView` can draw it. It has only the look of iOS 27.
-    var hasLayers: Bool { self == .ios27 }
 }
 
 private struct IconStage: View {
@@ -63,39 +58,22 @@ private struct IconStage: View {
     private var rest: Angle { .radians(look.light()) }
 
     var body: some View {
-        picture
+        stack
             .overlay(alignment: .bottom) {
                 HStack {
                     LightDial(light: $style.light, rest: rest)
                     Spacer()
-                    Picker("View", selection: look.hasLayers ? $layers.isApart : .constant(false)) {
+                    Picker("View", selection: $layers.isApart) {
                         Text("2D").tag(false)
                         Text("3D").tag(true)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
-                    .disabled(!look.hasLayers)
-                    .help(look.hasLayers ? "Show the icon flat or its layers apart" : "The layers can only be shown in the look of iOS 27")
+                    .help("Show the icon flat or its layers apart")
                 }
                 .padding()
             }
-    }
-
-    @ViewBuilder private var picture: some View {
-        if look.hasLayers {
-            stack
-        } else {
-            // As large as the stack's flat icon, and in the same place.
-            GeometryReader { stage in
-                let side = min(stage.size.width, stage.size.height) * IconStack.Camera.front.zoom
-                IconView(icon, appearance: style.appearance, generation: look, tint: style.tint, light: style.light ?? rest)
-                    .frame(width: side, height: side)
-                    .position(x: stage.size.width / 2, y: stage.size.height / 2 + IconStack.Camera.front.offset.y * side)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Icon")
-        }
     }
 
     private var stack: some View {
@@ -103,6 +81,7 @@ private struct IconStage: View {
             icon,
             camera: layers.isApart ? layers.camera : .front,
             appearance: style.appearance,
+            generation: look,
             tint: style.tint,
             light: style.light ?? rest,
             stage: .stage(scheme),
