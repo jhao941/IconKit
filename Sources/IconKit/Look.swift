@@ -61,15 +61,30 @@ public enum Look {
     static let darkGround = 0.2005
     static let neutralShadow = 0.375, colorShadow = 0.75, colorShadowBrightness = 0.75
 
-    // ---- Generation 26 (all else above is 27's; what the two share is only there). The light on its edges is in the shaders.
+    // ---- Generation 26 (all else above is 27's; what the two share is only there).
 
     /// Its shadows are whole, not rings, and lie to the lower right whatever the light, as far down as to the right. They take away from what
     /// they fall on: at full strength this much of what their colour isn't.
     static let oldShadowOffset = 16.0, oldShadowSigma = 21.2, oldShadowReach = 2.48, oldNeutralShadow = 0.1, oldColorShadow = 0.5
     /// How far the light in a layer's glass reaches in from its edge, and how far its glass lets through something else there than further in.
     static let oldGlow = 130.0, oldClearEdge = 27.5
-    /// The highlights' strength on a background as light as white.
-    static let oldPale = 0.62
+    /// Its light on edges goes by the size the icon is shown at, in points. `reach`: how far the icon's rim reaches in; `all`, `toward` and
+    /// `away`: how strong it is all around, and how much more where it faces the light and where it faces away. `from`, `to`: where the
+    /// highlights in glass begin and end, `glow` and `facing`: how strong they are all around, and how much more facing the light, `fall`:
+    /// how much of that is gone at their end. `line`: the width of the thin line around the icon, in points.
+    struct OldEdges { var reach = 22.0, all = 0.079, toward = 0.584, away = 0.388, from = 6.0, to = 18.0, glow = 0.081, facing = 0.3, fall = 0.79, line = 4.0 / 3 }
+    static func oldEdges(_ points: Double) -> OldEdges {
+        switch points {
+        case 128...: OldEdges()
+        case 60...: OldEdges(from: 0, to: 12, glow: 0.0517, facing: 0.18, fall: 0, line: 1)
+        case 25...: OldEdges(reach: 30, all: 0.0595, toward: 0.492, away: 0.295, from: 2, to: 12, glow: 0.0517, facing: 0.2, fall: 0, line: 2.0 / 3)
+        default: OldEdges(reach: 39, all: 0.0395, toward: 0.4, away: 0.256, from: 3.2, to: 13.1, glow: 0.0316, facing: 0.2, fall: 0, line: 2.0 / 3)
+        }
+    }
+    /// The highlights' strength on a pale background: one that has a colour this light.
+    static let oldPale = 0.62, oldPaleGround = 0.99
+    /// The thin line around the icon: so much black on a pale background, so much white on one whose colours are all darker than that, else none.
+    static let oldBlackLine = 0.12, oldWhiteLine = 0.15, oldDarkGround = 0.2
     /// The brightest highlights, where white is 1. (1.896 in the system's pictures of 17 icons.)
     static let oldHeadroom = 1.9
     /// A light on what Clear and Tinted lie on, which fades from this at the top to 0.
@@ -82,6 +97,9 @@ public enum Look {
     /// Their plate over a background picture, in shares of the icon's side: how far it bends at the edge and how far in, and its blur. The
     /// result is softened once more, by as many pixels at every size.
     static let paneBend = 0.28, paneReach = 0.11, paneBlur = 0.0058, paneSoftness = 2.1
+    /// The same in generation 26, in points, as that glass is as thick on icons of every size. Its blur is two in one: a share of it (`oldPaneSharp`)
+    /// is narrow (`oldPaneCore`). `oldPaneCorner`: how round its corners are for the way it bends, in radii of the icon's.
+    static let oldPaneBend = 41.5, oldPaneReach = 10.0, oldPaneCorner = 1.529, oldPaneBlur = 3.1, oldPaneSharp = 0.35, oldPaneCore = 1.1
     /// The dark line around their glass where it lies over a picture: how many points wide it is, for icons of every size.
     static let line = 0.5
     /// What the line makes of the picture behind it, coded in Display P3 (`c`; `y`: its luma): (k0 c + k1 y + k2)(k3 c + k4 y + k5), neither

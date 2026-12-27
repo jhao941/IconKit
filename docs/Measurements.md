@@ -73,21 +73,42 @@ color that the system uses for its own icons.
 **SVG files.** IconKit reads SVG files itself. In a test of 642 files, none differs
 from what `NSImage` draws by more than 0.1 level.
 
-**The look of iOS 26.** This was tested against the renderer of iOS 26.5 in the
-simulator, at 512 pixels.
+**The look of iOS 26.** This was tested with 189 icons against the renderer of iOS 26.5
+in the simulator. Each cell shows the median, and how many icons are under 2 levels.
 
-| | Default | Dark | Clear Light | Clear Dark | Tinted Light | Tinted Dark |
+| Points | Default | Dark | Clear Light | Clear Dark | Tinted Light | Tinted Dark |
 | --- | --- | --- | --- | --- | --- | --- |
-| Median | 0.59 | 0.78 | 0.74 | 0.60 | 0.47 | 0.34 |
-| Icons under 2 levels, of 189 | 185 | 185 | 187 | 187 | 187 | 187 |
+| 512 at 1× | 0.54 / 185 | 0.59 / 186 | 0.72 / 187 | 0.56 / 187 | 0.45 / 187 | 0.30 / 187 |
+| 128 at 2× | 0.62 / 185 | 0.72 / 186 | 0.78 / 187 | 0.68 / 187 | 0.51 / 187 | 0.34 / 187 |
+| 60 at 3× | 0.93 / 179 | 0.82 / 180 | 0.83 / 187 | 0.77 / 183 | 0.57 / 187 | 0.38 / 187 |
+| 40 at 3× | 1.03 / 170 | 0.97 / 178 | 0.94 / 187 | 0.92 / 175 | 0.68 / 187 | 0.45 / 187 |
+| 29 at 3× | 1.24 / 161 | 1.18 / 165 | 1.04 / 185 | 1.07 / 171 | 0.79 / 187 | 0.53 / 187 |
+| 29 at 2× | 1.46 / 147 | 1.55 / 134 | 1.23 / 173 | 1.40 / 149 | 1.00 / 178 | 0.70 / 187 |
+| 20 at 3× | 1.36 / 151 | 1.39 / 145 | 1.23 / 168 | 1.30 / 151 | 0.96 / 180 | 0.61 / 187 |
+| 20 at 2× | 1.69 / 117 | 1.88 / 108 | 1.42 / 150 | 1.65 / 125 | 1.21 / 162 | 0.80 / 182 |
 
-- Four icons differ by more. Three have strokes without a fill, which iOS 26 fills and
-  IconKit doesn’t, on purpose. They differ by up to 32 levels. The fourth is
-  made of bitmap images and differs by 2.5.
+- At 512 pixels, four icons differ by more than 2 levels. Three have strokes without a
+  fill, which iOS 26 fills and IconKit doesn’t, on purpose. They differ by up to 32
+  levels. The fourth is made of bitmap images and differs by 2.3.
+- Among small icons, those made of finely detailed bitmap images differ most, by up to 7
+  levels. The system makes such images smaller in a softer way.
+- With the light from four other directions, 24 icons have a median of 0.43 at 512 points
+  and 0.56 at 60 points, and a worst case of 2.0.
+- On IconKit’s glass, `IconView` was compared with the Home Screen of the iOS 26.5
+  simulator. Six test icons in Clear Light and Clear Dark differ by 0.2 to 0.5 level in the
+  middle and 0.6 to 1.5 levels where the glass bends the picture. The rim couldn’t be
+  compared there, because the simulator’s Home Screen has no light from a direction. It was
+  compared with the renderer’s.
+- In six places over a busy picture, the same glass differs by 0.3 to 2.6 levels, and by 0.4
+  to 4 levels within 4 points of the edge. This leaves out colors that are too vivid for the
+  simulator’s sRGB pictures, which are nearly all of them in Clear Dark in one place.
+- On the system’s glass, these icons differ from the Home Screen by 4 to 14 levels in Clear
+  Light and 1 to 7 in Clear Dark. The tints for Tinted Light and Tinted Dark differ by about
+  12 and 6 levels on plain colors.
 - In 17 icons compared with their values above white, the brightest point is within 0.03
   of the system’s, where white is 1, and within 0.01 in 94 of the 102 pictures.
-- Small sizes, another direction of the light, and Clear and Tinted on glass weren’t
-  compared.
+- Which tint the Home Screen gives its glass for a tinted icon isn’t known. IconKit uses
+  the same tint for the glass and the artwork.
 
 ### Known differences
 
@@ -97,7 +118,7 @@ simulator, at 512 pixels.
   highlights can differ from the system’s.
 - **Glass near the edge.** The glass on the Home Screen bends the background more there
   than IconKit’s does.
-- **The dark line around glass.** It’s the one of iOS on every platform. The Dock on the
+- **The dark line around glass.** It’s the one of iOS 27 on every platform. The Dock on the
   Mac draws it all the way around. `IconRenderer` doesn’t draw it.
 - **The system’s glass behind Clear Dark and Tinted Dark icons.** Its darkness was chosen
   by eye and can differ from the Home Screen.

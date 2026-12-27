@@ -49,7 +49,7 @@ pixels or more.
 To compare the look of iOS 26, add `--generation 26`. The Mac’s renderer and the one in
 iOS 26.5 don’t draw it the same (see [The look of iOS 26](#the-look-of-ios-26)). IconKit
 follows iOS, so for exact numbers, put pictures from iOS in the output folder first:
-`icon-compare` uses the ones that it finds there.
+`icon-compare` uses the ones that it finds there. For an icon at 2× or 3×, add `--scale`.
 
 To compare the closed layers of an `IconStack` with the flat icon instead, use
 `--layers`. This doesn’t need Vitro.
@@ -153,26 +153,46 @@ later, `IconView` shows them on HDR displays; to turn this off, use
 
 ### The look of iOS 26
 
-`Generation.ios26` was measured on pictures of the renderer in iOS 26.5, at 512 pixels,
-with their values above white. It has its own shaders, whose names end in `Old`, so that
-a change to them can’t affect the look of iOS 27. Its numbers are in `Look.swift` and
-in these shaders. They aren’t in `look.json`. Lengths are in units of the canvas, which
-is 1024 wide.
+`Generation.ios26` was measured on pictures of the renderer in iOS 26.5, at 512 pixels
+and at 20 to 128 points, with their values above white. It has its own shaders, whose
+names end in `Old`, so that a change to them can’t affect the look of iOS 27. Its
+numbers are in `Look.swift` and in these shaders. They aren’t in `look.json`. Lengths
+are in units of the canvas, which is 1024 wide.
 
 - **Light.** It comes from the top left, at −45°.
 - **Brighter than white.** Pictures from iOS 26.5 state a headroom of 1, though some
   have values up to 1.9. `IconRenderer` states the same, so what’s above white is cut in
   an ordinary picture. `IconView` shows it. Whether an iPhone with iOS 26 does wasn’t
   checked.
+- **Size.** The light on the edges goes by the size of the icon in points, so an icon of
+  40 points looks the same at 2× and 3×. It changes at 25, 60 and 128 points
+  (`Look.oldEdges`). Everything else is the same at every size.
 - **Rim.** It reaches 22 units into the icon and has no dark edge. It’s brightest where
-  the edge faces the light, less bright on the opposite side, and goes up to 1.084.
+  the edge faces the light, less bright on the opposite side, and goes up to 1.084. Below
+  60 points it’s wider and weaker: it reaches 30 units, and 39 below 25 points.
 - **Highlights.** They are added to the color below, without an upper limit, in a band
   from 6 to 18 units inside the edge. On a pale background they have 62% of
-  the strength.
+  the strength. Below 128 points the band begins nearer to the edge. It can be thinner
+  than a pixel, so what counts is how much of each pixel it covers.
+- **Thin line.** On a background with a color of 0.99 or lighter, a line of 12% black
+  lies along the edge of the icon, and one of 15% white if all of its colors are darker
+  than 0.2. It’s 4/3 points wide, 1 point below 128 points, and 2/3 below 60. It lies
+  over the rim. Each group hides it where the group is opaque, unless the group has a
+  bitmap image that doesn’t reach beyond the canvas. Clear and Tinted don’t have it. Icons
+  on the Home Screen don’t have it either, but IconKit draws it, as the renderer does.
 - **Shadow.** Each group casts one, from all of its layers together. It’s moved by 16
   units to the right and 16 down, and lies under the whole group.
-- **Glass.** It doesn’t bend what’s behind it. Combined and Individual lighting look the
-  same.
+- **Glass.** The glass of the layers doesn’t bend what’s behind it. Combined and
+  Individual lighting look the same.
+- **The glass below Clear and Tinted.** It was measured on the glass that iOS 26.5 puts
+  below its icons. Its lengths are in points and the same for icons of every size: it
+  bends the picture by up to 41.5 points at the edge, 10 points deep, and blurs it by about
+  3. Its colors are linear in sRGB (`paneOld`). There’s no dark line around it. The artwork
+  is white with an opacity that is its gray, or the tint in Tinted Dark, and lies over the
+  glass in sRGB. The rim is part of the artwork.
+- **The system’s glass in `IconView`.** The clear glass that apps get in iOS 26 is lighter
+  than the one below its icons, so `GlassPlate` darkens it with a tint. This is only done
+  in iOS 26 and macOS 26, and the tints were chosen in iOS 26.5.
 - **Backgrounds.** System Light goes from 1 to 0.923, and System Dark from 0.192 to
   0.078. Clear and Tinted have a light on the background that fades from the top.
   Automatic gradients keep the color of the file over 30% of the height, and can

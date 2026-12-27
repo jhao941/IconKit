@@ -34,10 +34,10 @@ public struct IconView: View, Animatable {
     /// The latest on our own glass: it stays as it is there while something else takes its place.
     @State private var latest: PaneScene?
 
-    /// `appearance`: nil follows the app, Default or Dark. `generation`: the look of iOS 26 or the one since; of the older, `ground` other than
-    /// `.plate` is only close so far. `tint`: Tinted's colour, its opacity how strong it is. `light`: where the light comes from, clockwise from
-    /// the top; nil: as that look has it. `lineAroundGlass`: whether IconKit's glass (`.picture`) has a thin dark line around it, as
-    /// icons on the Home Screen have; it lies just outside the view, and is strongest at the sides that the light doesn't face.
+    /// `appearance`: nil follows the app, Default or Dark. `generation`: the look of iOS 26 or the one since. `tint`: Tinted's colour, its
+    /// opacity how strong it is. `light`: where the light comes from, clockwise from the top; nil: as that look has it. `lineAroundGlass`:
+    /// whether IconKit's glass (`.picture`) has a thin dark line around it, as icons on the Home Screen have since iOS 27 (not in the look of
+    /// iOS 26); it lies just outside the view, and is strongest at the sides that the light doesn't face.
     public init(_ icon: URL, appearance: Appearance? = nil, generation: Generation = .ios27, tint: Color? = nil, light: Angle? = nil, on ground: Ground = .plate, lineAroundGlass: Bool = true) {
         self.init(.file(icon, generation), appearance, tint, light ?? .radians(generation.light), ground, lineAroundGlass)
     }
@@ -53,7 +53,7 @@ public struct IconView: View, Animatable {
         GeometryReader { room in
             let side = min(room.size.width, room.size.height), wish = wish(side), pane = pane(wish, side, room), bare = drawer.faces.filter { $0.ground == .bare }
             ZStack {
-                if !bare.isEmpty { OnGlass(faces: bare, side: side, tint: wish.tint, appeared: drawer.appeared) { shown($0) }.transition(.identity) }
+                if !bare.isEmpty { OnGlass(faces: bare, side: side, tint: wish.tint, generation: icon.generation, appeared: drawer.appeared) { shown($0) }.transition(.identity) }
                 ForEach(drawer.faces.filter { $0.ground != .bare }) { face in
                     Group {
                         if let picture = face.picture { shown(picture).onAppear { drawer.appeared(face.id) } }
@@ -78,7 +78,7 @@ public struct IconView: View, Animatable {
     /// What a face on our own glass shows: where the icon is now, under the light as it is now.
     private func scene(_ face: Drawer.Face, _ now: PaneScene?) -> PaneScene? {
         guard var s = now ?? latest else { return nil }
-        s.icon = face.icon; s.appearance = face.appearance; s.strength *= face.line
+        s.icon = face.icon; s.density = face.icon.density(scale); s.appearance = face.appearance; s.strength *= face.line
         return s
     }
 
@@ -97,7 +97,7 @@ public struct IconView: View, Animatable {
             case .picture: on = .pane
             }
         }
-        return Wish(icon: icon, points: icon.step(side), appearance: look, pixels: min(Int((side * scale).rounded()), 2048), light: light, tint: color, ground: on)
+        return Wish(icon: icon, points: icon.step(side), appearance: look, pixels: min(Int((side * scale).rounded()), 2048), scale: icon.density(scale), light: light, tint: color, ground: on)
     }
 
     /// nil: it isn't on our own glass, or there is no room for it.
@@ -134,19 +134,19 @@ private struct Coming: View, Animatable {
 /// The icon alone on the system's glass, in one appearance or between several. What is half clear can't fade in over another: both would show
 /// at once, and its highlights would be cut at white. So the pictures are mixed here, for each frame.
 private struct OnGlass<Shown: View>: View, Animatable {
-    let faces: [Drawer.Face], side: Double, tint: RGBA, appeared: (Int) -> Void
+    let faces: [Drawer.Face], side: Double, tint: RGBA, generation: Generation, appeared: (Int) -> Void
     @ViewBuilder let shown: (CGImage) -> Shown
     var animatableData: Shares
     @State private var mixer = Mixer()
 
-    init(faces: [Drawer.Face], side: Double, tint: RGBA, appeared: @escaping (Int) -> Void, @ViewBuilder shown: @escaping (CGImage) -> Shown) {
-        self.faces = faces; self.side = side; self.tint = tint; self.appeared = appeared; self.shown = shown
+    init(faces: [Drawer.Face], side: Double, tint: RGBA, generation: Generation, appeared: @escaping (Int) -> Void, @ViewBuilder shown: @escaping (CGImage) -> Shown) {
+        self.faces = faces; self.side = side; self.tint = tint; self.generation = generation; self.appeared = appeared; self.shown = shown
         animatableData = Shares(of: Dictionary(uniqueKeysWithValues: faces.map { ($0.id, $0.opacity) }))
     }
     var body: some View {
         ZStack {
             ForEach(plates, id: \.look) { plate in
-                GlassPlate(side: side, appearance: plate.look, tint: Color(.sRGB, red: tint.r, green: tint.g, blue: tint.b, opacity: tint.a))
+                GlassPlate(side: side, appearance: plate.look, tint: tint, generation: generation)
                     .opacity(plate.opacity)
                     .transition(.identity)
             }
@@ -206,7 +206,7 @@ private struct Shares: VectorArithmetic {
 
 /// The system's glass in the icon's shape.
 private struct GlassPlate: View {
-    let side: Double, appearance: Appearance, tint: Color
+    let side: Double, appearance: Appearance, tint: RGBA, generation: Generation
 
     var body: some View {
         if #available(iOS 26, macOS 26, *) {
@@ -217,11 +217,25 @@ private struct GlassPlate: View {
 
     @available(iOS 26, macOS 26, *)
     private var glass: SwiftUI.Glass {
-        switch appearance {
-        case .tintedLight: .regular.tint(tint)
+        if generation == .ios26, #unavailable(iOS 27, macOS 27) { return old }
+        return switch appearance {
+        case .tintedLight: .regular.tint(Color(.sRGB, red: tint.r, green: tint.g, blue: tint.b, opacity: tint.a))
         case .tintedDark: .regular.tint(.black.opacity(0.7))
         case .clearDark: .clear.tint(.black.opacity(0.4))
         default: .clear
+        }
+    }
+
+    /// iOS 26's own glass is lighter than what its icons lie on. These come closest to that.
+    @available(iOS 26, macOS 26, *)
+    private var old: SwiftUI.Glass {
+        let t = Look.plate(.tintedDark, tint: tint).1
+        func deep(_ share: Double) -> Color { Color(.displayP3, red: Double(t.x) * share, green: Double(t.y) * share, blue: Double(t.z) * share) }
+        return switch appearance {
+        case .tintedLight: .clear.tint(deep(0.5).opacity(0.85))
+        case .tintedDark: .clear.tint(deep(0.13).opacity(0.95))
+        case .clearDark: .clear.tint(.black.opacity(0.8))
+        default: .clear.tint(.black.opacity(0.28))
         }
     }
 }
@@ -268,6 +282,9 @@ enum Subject: Hashable, Sendable {
         guard case .symbol = self, side < Look.symbolSteps[2] else { return nil }
         return Look.symbolSteps.dropLast().first { side <= $0 } ?? Look.symbolSteps[2] - 1
     }
+    /// A point's pixels where the look goes by points (generation 26); 1 elsewhere, for one picture to serve all.
+    func density(_ scale: Double) -> Double { generation == .ios26 ? scale : 1 }
+    var generation: Generation { if case .file(_, let look) = self { look } else { .ios27 } }
     func document(_ appearance: Appearance, points: Double? = nil) throws -> IconDocument {
         switch self {
         case .file(let url, let look): try IconDocument(contentsOf: url, appearance: appearance, generation: look)
@@ -280,13 +297,15 @@ enum Subject: Hashable, Sendable {
 struct Wish: Hashable, Sendable {
     /// What it lies on: its own background or the plate, the system's glass (then its picture is the icon alone), or our own (which draws itself).
     enum Ground: Int, Sendable { case own, bare, pane }
-    var icon: Subject, points: Double?, appearance: Appearance, pixels: Int, light: Double, tint: RGBA, ground: Ground
+    var icon: Subject, points: Double?, appearance: Appearance, pixels: Int
+    /// See `Subject.density`.
+    var scale: Double, light: Double, tint: RGBA, ground: Ground
 
     /// A number for how it looks, whatever icon it is.
     var look: Double { Double((Appearance.allCases.firstIndex(of: appearance) ?? 0) * 3 + ground.rawValue) }
 
     /// Whether the same parts serve both.
-    func shares(_ o: Wish) -> Bool { icon == o.icon && points == o.points && appearance == o.appearance && pixels == o.pixels }
+    func shares(_ o: Wish) -> Bool { icon == o.icon && points == o.points && appearance == o.appearance && pixels == o.pixels && scale == o.scale }
     func isResized(_ o: Wish) -> Bool { var same = o; same.pixels = pixels; return pixels != o.pixels && same == self }
 }
 
@@ -514,11 +533,11 @@ final class Store: @unchecked Sendable {
         func document() throws -> IconDocument { try w.icon.document(w.appearance, points: w.points) }
         // (Many icons that move at once: some are drawn whole each time, or their parts would take hundreds of megabytes.)
         if job.moves, job.parts != nil || Kept.hasRoom {
-            let kept = try job.parts ?? Kept(r.prepare(document(), pixels: w.pixels))
+            let kept = try job.parts ?? Kept(r.prepare(document(), pixels: w.pixels, scale: w.scale))
             job.parts = kept
             return try r.render(kept.parts, light: w.light, tint: w.tint, behind: behind)
         }
-        let made = try r.render(document(), pixels: w.pixels, light: w.light, tint: w.tint, behind: behind)
+        let made = try r.render(document(), pixels: w.pixels, scale: w.scale, light: w.light, tint: w.tint, behind: behind)
         if !job.moves { pictures.setObject(made, forKey: Key(w), cost: made.bytesPerRow * made.height) }
         return made
     }

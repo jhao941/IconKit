@@ -140,10 +140,16 @@ IconView(icon, light: isTurned ? .degrees(180) : .zero)
 IconView(icon, generation: .ios26)
 ```
 
-在这种样式下，如果没有指定角度，光从左上方照来；高光更宽、更亮，玻璃也不会折射背后的内容。需要图片时，把它传给 `IconDocument`：
+在这种样式下，如果没有指定角度，光从左上方照来；高光更宽、更亮，图标里的图层也不会折射背后的内容。放在图片上时，IconKit 的玻璃外圈没有暗线。需要图片时，把它传给 `IconDocument`：
 
 ```swift
 let icon = try IconDocument(contentsOf: url, appearance: .dark, generation: .ios26)
+```
+
+在 iOS 26 中，小图标边缘的光会随图标的点数变化。`IconView` 会自动处理。生成图片时，还需要传入每个点对应的像素数：
+
+```swift
+let image = try renderer.render(icon, pixels: 120, scale: 3)   // 40 点
 ```
 
 有一处是有意与系统不同的：iOS 26 会把 SVG 中一些本不该填充的描边和透明形状填上颜色，IconKit 则按文件原样绘制。
@@ -316,7 +322,7 @@ node tools/serve.mjs
 ## 限制
 
 - 图标有 iOS 27（macOS 27）和 iOS 26 两种样式，形状固定为 iOS 图标的形状。针对单个平台或从右到左语言的设置会被忽略。
-- iOS 26 样式是按纯色底板上的大图标测量的，小图标以及放在玻璃上的透明、色调外观目前只是接近。3D 视图、用符号制作的图标和网页版还没有这种样式。
+- 3D 视图、用符号制作的图标和网页版还没有 iOS 26 样式。
 - 不支持 SVG 文件中的文字、图案、滤镜和标记（marker），需要先把它们转换成形状。
 - IconKit 的玻璃不能叠加在实时变化的内容上（例如滚动的列表），也不支持旋转的视图。遇到这些情况，请改用系统的玻璃。
 - 网页版不支持 SF Symbols，没有外观之间的过渡，也没有玻璃外圈的暗线。

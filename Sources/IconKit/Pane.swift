@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What a pane shows: an icon on glass over a photo.
 struct PaneScene: Equatable {
-    var icon: Subject, points: Double?, appearance: Appearance, pixels: Int, light: Double, tint: RGBA
+    var icon: Subject, points: Double?, appearance: Appearance, pixels: Int, density: Double, light: Double, tint: RGBA   // (density: as `Wish.scale`)
     /// The photo, how many pixels wide and high it is on the screen, and where the icon lies on it, in shares of it.
     var photo: CGImage, shown: SIMD2<Int>, place: CGRect
     /// The dark line around it: how wide it is, as a share of the icon's side, and how strong from 0 to 1.
@@ -13,7 +13,7 @@ struct PaneScene: Equatable {
     var range: Image.DynamicRange
 
     static func == (a: Self, b: Self) -> Bool {
-        a.icon == b.icon && a.points == b.points && a.appearance == b.appearance && a.pixels == b.pixels && a.light == b.light && a.tint == b.tint
+        a.icon == b.icon && a.points == b.points && a.appearance == b.appearance && a.pixels == b.pixels && a.density == b.density && a.light == b.light && a.tint == b.tint
             && a.photo === b.photo && a.shown == b.shown && a.place == b.place && a.line == b.line && a.strength == b.strength && a.range == b.range
     }
 
@@ -22,7 +22,7 @@ struct PaneScene: Equatable {
     init?(_ w: Wish, over photo: CGImage, filling area: CGRect, icon at: CGRect, scale: Double, line strength: Double, range: Image.DynamicRange) {
         let k = max(area.width / Double(photo.width), area.height / Double(photo.height)), size = CGSize(width: Double(photo.width) * k, height: Double(photo.height) * k)
         guard w.pixels > 0, k > 0, k.isFinite, at.width > 0 else { return nil }
-        icon = w.icon; points = w.points; appearance = w.appearance; pixels = w.pixels; light = w.light; tint = w.tint; self.photo = photo; self.range = range
+        icon = w.icon; points = w.points; appearance = w.appearance; pixels = w.pixels; density = w.scale; light = w.light; tint = w.tint; self.photo = photo; self.range = range
         line = Look.line * scale / Double(w.pixels); self.strength = strength
         place = CGRect(x: (at.minX - area.midX) / size.width + 0.5, y: (at.minY - area.midY) / size.height + 0.5, width: at.width / size.width, height: at.height / size.height)
         // (No more pixels than the photo has, or a texture can.)
@@ -110,7 +110,8 @@ struct PaneScene: Equatable {
 
     private func draw() {
         guard let scene, let flat = icon?.flat, let photo = photo?.texture, let hand = PaneStore.shared.hand(flat.pixels) else { return }
-        let line = IconRenderer.Outline(width: scene.line * Double(flat.pixels), strength: scene.strength), side = flat.pixels + 2 * line.reach, size = CGSize(width: side, height: side)
+        let line = IconRenderer.Outline(width: scene.line * Double(flat.pixels), strength: flat.generation == .ios26 ? 0 : scene.strength)   // (iOS 26 has none)
+        let side = flat.pixels + 2 * line.reach, size = CGSize(width: side, height: side)
         if metal.device == nil { metal.device = hand.device }
         if metal.drawableSize != size { metal.drawableSize = size }
         if reach != Double(line.reach) / Double(flat.pixels) { reach = Double(line.reach) / Double(flat.pixels); fit() }
@@ -195,9 +196,9 @@ extension Pane: UIViewRepresentable {
     /// An icon without its place, tint and glass.
     struct Icon: Hashable, Sendable {
         /// What it is, whatever its light.
-        struct Shape: Hashable, Sendable { var icon: Subject, points: Double?, appearance: Appearance, pixels: Int }
+        struct Shape: Hashable, Sendable { var icon: Subject, points: Double?, appearance: Appearance, pixels: Int, density: Double }
         var shape: Shape, light: Double
-        init(_ s: PaneScene) { shape = Shape(icon: s.icon, points: s.points, appearance: s.appearance, pixels: s.pixels); light = s.light }
+        init(_ s: PaneScene) { shape = Shape(icon: s.icon, points: s.points, appearance: s.appearance, pixels: s.pixels, density: s.density); light = s.light }
     }
     struct Photo: Hashable, @unchecked Sendable {
         let image: CGImage, size: SIMD2<Int>
@@ -240,8 +241,8 @@ extension Pane: UIViewRepresentable {
     func make(_ i: Icon, turns: Bool) async -> (IconRenderer.Flat?, Store.Kept?) {
         let s = i.shape, made = await Store.shared.make(s.pixels) { r -> (IconRenderer.Flat, Store.Kept?) in
             let doc = try s.icon.document(s.appearance, points: s.points)
-            let parts = turns && Store.Kept.hasRoom ? Store.Kept(try r.prepare(doc, pixels: s.pixels)) : nil
-            return (try r.flat(doc, parts?.parts, pixels: s.pixels, light: i.light), parts)
+            let parts = turns && Store.Kept.hasRoom ? Store.Kept(try r.prepare(doc, pixels: s.pixels, scale: s.density)) : nil
+            return (try r.flat(doc, parts?.parts, pixels: s.pixels, scale: s.density, light: i.light), parts)
         }
         guard let (flat, parts) = made else { return (nil, nil) }
         if !turns { icons.setObject(flat, forKey: Key(i), cost: flat.size) }

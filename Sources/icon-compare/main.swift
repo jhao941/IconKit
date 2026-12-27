@@ -1,4 +1,4 @@
-// icon-compare [--appearance default,dark,clear-light,clear-dark,tinted-light,tinted-dark] [--size 512] [--vitro path] [--out folder] [--behind picture] [--tint r,g,b,a] [--layers] [--generation 26] icon…
+// icon-compare [--appearance default,dark,clear-light,clear-dark,tinted-light,tinted-dark] [--size 512] [--vitro path] [--out folder] [--behind picture] [--tint r,g,b,a] [--layers] [--generation 26 [--scale 3]] icon…
 // Draws each icon, has the system's renderer draw it too (`vitro render`, kept in the folder), and prints how far apart
 // they are (with --behind or --tint the system's pictures have to be in the folder already): the mean over the icon in levels of 255 in Display P3, largest first, with what the icon uses that isn't drawn yet.
 // --layers: compares the layers of an `IconStack` laid on each other with the flat icon instead, both on grey.
@@ -9,7 +9,7 @@ import IconKit
 import ImageIO
 import UniformTypeIdentifiers
 
-var icons: [String] = [], options = ["--appearance": "default,dark", "--size": "512", "--out": "out", "--behind": "", "--tint": "", "--generation": "27", "--vitro": "/Applications/Vitro.app/Contents/MacOS/Vitro"]
+var icons: [String] = [], options = ["--appearance": "default,dark", "--size": "512", "--out": "out", "--behind": "", "--tint": "", "--generation": "27", "--scale": "1", "--vitro": "/Applications/Vitro.app/Contents/MacOS/Vitro"]
 var rest = Array(CommandLine.arguments.dropFirst()), layers = false
 while !rest.isEmpty { let a = rest.removeFirst(); if a == "--layers" { layers = true } else if options[a] != nil, !rest.isEmpty { options[a] = rest.removeFirst() } else { icons.append(a) } }
 let size = Int(options["--size"]!) ?? 512, out = URL(fileURLWithPath: options["--out"]!)
@@ -62,7 +62,7 @@ for path in icons {
                 other = system
             }
             let t = Date()
-            let ours = try renderer.render(doc, pixels: size, tint: tint, behind: picture.map { .picture($0) } ?? .plate)
+            let ours = try renderer.render(doc, pixels: size, scale: Double(options["--scale"]!) ?? 1, tint: tint, behind: picture.map { .picture($0) } ?? .plate)
             time += Date().timeIntervalSince(t)
             let a = pixels(ours, on: layers ? 0.36 : nil), b = pixels(other)
             var sum = 0.0, count = 0
