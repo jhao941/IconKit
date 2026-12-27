@@ -153,19 +153,20 @@ later, `IconView` shows them on HDR displays; to turn this off, use
 
 ### The look of iOS 26
 
-`Generation.ios26` was measured on pictures of the renderer in iOS 26.5, at 512 pixels
-and at 20 to 128 points, with their values above white. It has its own shaders, whose
-names end in `Old`, so that a change to them can’t affect the look of iOS 27. Its
-numbers are in `Look.swift` and in these shaders. They aren’t in `look.json`. Lengths
-are in units of the canvas, which is 1024 wide.
+`Generation.ios26` was measured on pictures of the renderer in iOS 26.5, at 512 pixels and
+at 20 to 128 points, with their values above white. It has its own shaders, whose names
+end in `Old`, so that a change to them can’t affect the look of iOS 27. Only Icon
+Composer’s glass below Clear and Tinted is shared. Its numbers are in `Look.swift` and in
+these shaders. They aren’t in `look.json`. Lengths are in units of the canvas, which is
+1024 wide.
 
 - **Three places.** iOS 26 draws an icon anew on the Home Screen and in the App Library.
-  Icon Composer draws it the same way, apart from the light. In Settings and similar lists,
-  iOS shows finished pictures, which differ in three ways: they have a thin line, the light
-  comes from −45°, and highlights on a pale background lie nearer to the edge below 128
-  points. `Highlights` chooses between the first two. The third is only for `SymbolIcon` and
-  for `icon-compare` (`IconDocument.isInSettings`), since the renderer in the simulator
-  makes such pictures.
+  Icon Composer draws it the same way, apart from the light and the glass below Clear and
+  Tinted. In Settings and similar lists, iOS shows finished pictures, which differ from the
+  Home Screen in three ways: they have a thin line, the light comes from −45°, and
+  highlights on a pale background lie nearer to the edge below 128 points. `IconPlace`
+  chooses between the first two. The third is only for `SymbolIcon` and for `icon-compare`
+  (`IconDocument.isInSettings`), since the renderer in the simulator makes such pictures.
 - **Light.** On the Home Screen it follows the iPhone. When iOS can’t measure motion, it’s
   fixed at −18°, and so is IconKit’s. In Icon Composer it comes from −45°, the top left.
 - **Brighter than white.** Pictures from iOS 26.5 state a headroom of 1, though some
@@ -198,21 +199,31 @@ are in units of the canvas, which is 1024 wide.
   units to the right and 16 down, and lies under the whole group.
 - **Glass.** The glass of the layers doesn’t bend what’s behind it. Combined and
   Individual lighting look the same.
-- **The glass below Clear and Tinted.** It was measured on the glass that iOS 26.5 puts
-  below its icons. Its lengths are in points and the same for icons of every size: it
-  bends the picture by up to 41.5 points at the edge, 10 points deep, and blurs it by about
-  3. Its colors are linear in sRGB (`paneOld`). There’s no dark line around it, and it
-  doesn’t change with the light. If the Home Screen dims its wallpaper, Clear Light still
-  shows it undimmed, so pass that picture. The artwork is screened over the glass in sRGB,
-  and the rim is part of the artwork.
+- **The glass below Clear and Tinted, on the Home Screen.** It was measured on the glass
+  that iOS 26.5 puts below its icons. Its lengths are in points and the same for icons of
+  every size: it bends the picture by up to 41.5 points at the edge, 10 points deep, and
+  blurs it by about 3. Its colors are linear in sRGB (`paneOld`). There’s no dark line around
+  it, and it doesn’t change with the light. If the Home Screen dims its wallpaper, Clear
+  Light still shows it undimmed, so pass that picture. The artwork is screened over the
+  glass in sRGB, and the rim is part of the artwork.
+- **Larger than on the Home Screen.** On an icon of 200 points, that glass would hardly seem
+  to bend anything. Icons on the Home Screen are at most about 84 points, so IconKit
+  enlarges the glass along with the icon above that (`Look.oldLargest`). The system’s glass
+  doesn’t do this.
+- **The glass in Icon Composer.** It’s the same as in iOS 27 (`pane`), and bends and blurs
+  in proportion to the icon. The light from the top is part of the artwork, and so is the
+  rim. The artwork is screened over it in Display P3. There’s no dark line around it here
+  either.
 - **The tint in Tinted Dark.** The artwork is multiplied by the tint before it’s screened
   over the glass. The glass takes the tint’s numbers in sRGB. The artwork takes its numbers
   in Display P3 but uses them as sRGB, so its color is a little paler. The Home Screen does
   the same, except in icons without glass, highlights or shadows, where the artwork takes
-  the sRGB numbers too. IconKit doesn’t make this exception.
+  the sRGB numbers too. IconKit doesn’t make this exception. In Icon Composer, the glass
+  takes the numbers in Display P3 too.
 - **The system’s glass in `IconView`.** The clear glass that apps get in iOS 26 is lighter
-  than the one below its icons, so `GlassPlate` darkens it with a tint. This is only done
-  in iOS 26 and macOS 26, and the tints were chosen in iOS 26.5.
+  than the one below icons on the Home Screen, so `GlassPlate` darkens it with a tint.
+  This is only done in iOS 26 and macOS 26, and the tints were chosen in iOS 26.5. The
+  glass always has the look of the running system, whatever the icon’s `Generation`.
 - **Backgrounds.** System Light goes from 1 to 0.923, and System Dark from 0.192 to
   0.078. Clear and Tinted have a light on the background that fades from the top.
   Automatic gradients keep the color of the file over 30% of the height, and can

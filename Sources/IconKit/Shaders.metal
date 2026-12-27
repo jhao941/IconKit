@@ -445,8 +445,9 @@ kernel void finishOld(uint2 p [[thread_position_in_grid]], constant Rim& u [[buf
     float a = shape.read(p).a; float4 l = line.read(p);   // (that line lies over everything)
     out.write(float4((rimmedOld(picture.read(p).rgb, around(p, field, a).depth, p, shape, u.light, u.unit, rim) * (1 - l.a) + l.rgb) * a, a), p);
 }
-// Its plate of glass over a background picture. It is as thick on icons of every size and bends far along the edge, straight in, though at the
-// corners as if they were rounder. All in sRGB.
+
+// The glass below its icons on the Home Screen, over a background picture. (Icon Composer's is the one of generation 27, `pane`.) It bends far along
+// the edge, straight in, though at the corners as if they were rounder. All in sRGB.
 struct PaneOld { float strength; float reach; float corner; int kind; float3 tint; };   // (lengths in pixels) kind: 0 Clear Light, 1 Clear Dark, 2 Tinted Light, 3 Tinted Dark
 kernel void paneOld(uint2 p [[thread_position_in_grid]], constant PaneOld& u [[buffer(0)]], Tex behind [[texture(0)]], In shape [[texture(1)]], In field [[texture(2)]], Out out [[texture(3)]]) {
     float a = shape.read(p).a; Around s = around(p, field, a); float4 c = 0;
@@ -472,12 +473,13 @@ kernel void paneOld(uint2 p [[thread_position_in_grid]], constant PaneOld& u [[b
 }
 
 // Clear and Tinted: the picture is greys, from the plate's colour (0) to white (1); in Tinted Dark that times the tint, or over glass from it to
-// the tint. There the rim is part of the picture. All in extended sRGB; what lies on glass is written in Display P3.
+// the tint. There the rim is part of the picture. All in extended sRGB, but on Icon Composer's glass (`glass` 1; 2: the Home Screen's) in Display P3, which
+// is what lies on either is written in.
 kernel void finishMonoOld(uint2 p [[thread_position_in_grid]], constant Plate& u [[buffer(0)]], constant float* rim [[buffer(1)]], In picture [[texture(0)]], In shape [[texture(1)]], In field [[texture(2)]], In pane [[texture(3)]], Out out [[texture(4)]]) {
     float a = shape.read(p).a, d = around(p, field, a).depth; float4 g = pane.read(p); float3 v = picture.read(p).rgb, c;
     if (u.glass) {
         float3 b = g.rgb / max(g.a, 1e-4), lit = rimmedOld(v * (u.screened ? u.tint : float3(1)), d, p, shape, u.light, u.unit, rim);
-        c = toCoded(toP3 * toLinear(b * (1 - lit) + lit));   // (each colour lets through what it doesn't fill)
+        c = b * (1 - lit) + lit; if (u.glass == 2) c = toCoded(toP3 * toLinear(c));   // (each colour lets through what it doesn't fill)
     } else c = rimmedOld((u.plate + (1 - u.plate) * v) * (u.screened ? u.tint : float3(1)), d, p, shape, u.light, u.unit, rim);
     out.write(float4(c * a, a), p);
 }

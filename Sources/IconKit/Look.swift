@@ -106,9 +106,11 @@ public enum Look {
     /// Their plate over a background picture, in shares of the icon's side: how far it bends at the edge and how far in, and its blur. The
     /// result is softened once more, by as many pixels at every size.
     static let paneBend = 0.28, paneReach = 0.11, paneBlur = 0.0058, paneSoftness = 2.1
-    /// The same in generation 26, in points, as that glass is as thick on icons of every size. Its blur is two in one: a share of it (`oldPaneSharp`)
-    /// is narrow (`oldPaneCore`). `oldPaneCorner`: how round its corners are for the way it bends, in radii of the icon's.
+    /// The glass below them on the Home Screen of generation 26, in points: there it is as thick on icons of every size. Its blur is two in one: a
+    /// share of it (`oldPaneSharp`) is narrow (`oldPaneCore`). `oldPaneCorner`: how round its corners are for the way it bends, in radii of the icon's.
     static let oldPaneBend = 41.5, oldPaneReach = 10.0, oldPaneCorner = 1.529, oldPaneBlur = 3.1, oldPaneSharp = 0.35, oldPaneCore = 1.1
+    /// About the largest an icon is there, in points. Larger ones have the glass of one of this size, enlarged: else it would hardly bend anything.
+    static let oldLargest = 84.0
     /// The dark line around their glass where it lies over a picture: how many points wide it is, for icons of every size.
     static let line = 0.5
     /// What the line makes of the picture behind it, coded in Display P3 (`c`; `y`: its luma): (k0 c + k1 y + k2)(k3 c + k4 y + k5), neither
@@ -140,7 +142,7 @@ public enum Look {
         }
     }
 
-    /// The tint of the glass in generation 26, weakened by its alpha, in sRGB.
+    /// The tint of that glass, weakened by its alpha, in sRGB.
     static func oldPaneTint(_ t: RGBA) -> SIMD3<Float> {
         let c = SIMD3(t.r, t.g, t.b), y = 0.2126 * t.r + 0.7152 * t.g + 0.0722 * t.b
         return SIMD3<Float>(SIMD3(repeating: y) + (c - y) * t.a)

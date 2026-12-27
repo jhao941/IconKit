@@ -14,12 +14,14 @@ struct GlassPage: View {
     /// Where the picture lies in the window.
     @State private var area = CGRect.zero
     @State private var glass = GlassKind.homeScreen
+    @AppStorage(.look) private var look = Generation.ios27
 
     var body: some View {
         DemoPage {
-            GlassStage(icon: library.selection.url, style: $style, side: side, picture: picture, area: area, glass: glass)
+            GlassStage(icon: library.selection.url, style: $style, side: side, picture: picture, area: area, glass: glass, look: look)
         } controls: {
-            Section("Glass") {
+            LookSection()
+            Section {
                 Picker("Glass", selection: $glass) {
                     Text("Home Screen").tag(GlassKind.homeScreen)
                     Text("Icon Composer").tag(GlassKind.iconComposer)
@@ -29,10 +31,16 @@ struct GlassPage: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+            } header: {
+                Text("Glass")
+            } footer: {
+                if glass == .system, look != .system {
+                    Text("The system’s glass always has the look of the system, so this icon doesn’t match it.")
+                }
             }
             IconSection()
             AppearanceSection(style: $style, choices: Appearance.allCases.filter(\.isMono)) { appearance in
-                IconView(library.selection.url, appearance: appearance, tint: style.tint)
+                IconView(library.selection.url, appearance: appearance, generation: look, tint: style.tint)
             }
             Section("Background") {
                 PhotoPicker(photos: $photos, selection: $photo)
@@ -52,10 +60,20 @@ struct GlassPage: View {
 }
 
 private enum GlassKind {
-    /// Drawn by IconKit, as on the Home Screen, with a thin dark line around it, or as in Icon Composer, without the line.
+    /// Drawn by IconKit as on the Home Screen or as in Icon Composer. In the look of iOS 27, only the first has a thin dark line around it. In
+    /// that of iOS 26, the light comes from another side and the glass is another one.
     case homeScreen, iconComposer
     /// The Liquid Glass of the system.
     case system
+
+    var place: IconPlace { self == .iconComposer ? .iconComposer : .homeScreen }
+}
+
+private extension Generation {
+    /// The look of the system the app runs on.
+    static var system: Generation {
+        if #available(iOS 27, macOS 27, *) { .ios27 } else { .ios26 }
+    }
 }
 
 private struct GlassStage: View {
@@ -65,10 +83,13 @@ private struct GlassStage: View {
     let picture: CGImage?
     let area: CGRect
     let glass: GlassKind
+    let look: Generation
     /// The middle of the icon, as a share of the stage.
     @State private var place = UnitPoint.center
     /// Where it was as a drag began.
     @State private var start: UnitPoint?
+
+    private var rest: Angle { .radians(look.light(glass.place)) }
 
     var body: some View {
         GeometryReader { stage in
@@ -77,9 +98,10 @@ private struct GlassStage: View {
                 IconView(
                     icon,
                     appearance: style.appearance,
-                    highlights: glass == .iconComposer ? .iconComposer : .homeScreen,
+                    generation: look,
+                    matching: glass.place,
                     tint: style.tint,
-                    light: style.light,
+                    light: style.light ?? rest,
                     on: glass == .system ? .glass : .picture(picture, filling: area)
                 )
                 .animation(style.fade, value: style.appearance)
@@ -100,7 +122,7 @@ private struct GlassStage: View {
             }
         }
         .coordinateSpace(.named("stage"))
-        .overlay(alignment: .bottomLeading) { LightDial(angle: $style.light).padding() }
+        .overlay(alignment: .bottomLeading) { LightDial(light: $style.light, rest: rest).padding() }
         .background {
             // The page isn't see-through, so the picture is here once more, in the same place.
             GeometryReader { space in

@@ -1,9 +1,31 @@
 import IconKit
 import SwiftUI
 
+/// The look that all pages draw their icons in.
+struct LookSection: View {
+    @AppStorage(.look) private var look = Generation.ios27
+
+    var body: some View {
+        Section("Look") {
+            Picker("Look", selection: $look) {
+                Text("iOS 27").tag(Generation.ios27)
+                Text("iOS 26").tag(Generation.ios26)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+    }
+}
+
+extension String {
+    /// Where the app keeps the look.
+    static let look = "look"
+}
+
 /// The icons of the library, and a button to open another.
 struct IconSection: View {
     @Environment(IconLibrary.self) private var library
+    @AppStorage(.look) private var look = Generation.ios27
     @State private var isOpening = false
 
     var body: some View {
@@ -13,7 +35,7 @@ struct IconSection: View {
                     Choice(Text(verbatim: icon.name), isSelected: icon == library.selection) {
                         library.selection = icon
                     } picture: {
-                        IconView(icon.url)
+                        IconView(icon.url, generation: look)
                     }
                 }
                 Choice(Text("Open…"), isSelected: false) {
@@ -163,12 +185,17 @@ struct LabeledSlider: View {
 
 /// Turns the light. Its angle is measured clockwise from the top.
 struct LightDial: View {
-    @Binding var angle: Angle
+    /// nil: at rest.
+    @Binding var light: Angle?
+    /// Where the light comes from in this look if nobody turns it.
+    let rest: Angle
     #if os(macOS)
     private let side = 28.0
     #else
     private let side = 36.0
     #endif
+
+    private var angle: Angle { light ?? rest }
 
     private var degrees: Int {
         let turn = Int(angle.degrees.rounded()) % 360
@@ -188,7 +215,7 @@ struct LightDial: View {
                 .contentShape(.circle)
                 .gesture(
                     DragGesture(minimumDistance: 0).onChanged { drag in
-                        angle = .radians(atan2(drag.location.x - side / 2, side / 2 - drag.location.y))
+                        light = .radians(atan2(drag.location.x - side / 2, side / 2 - drag.location.y))
                     }
                 )
             ZStack(alignment: .trailing) {
@@ -202,12 +229,13 @@ struct LightDial: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)   // (larger text would cover the icon)
         .modifier(GlassCapsule())
         .simultaneousGesture(TapGesture(count: 2).onEnded {
-            // (The shorter way back to the top.)
-            withAnimation(.smooth) { angle = .degrees((angle.degrees / 360).rounded() * 360) }
+            // (The shorter way back.)
+            withAnimation(.smooth) { light = rest + .degrees(((angle - rest).degrees / 360).rounded() * 360) }
         })
+        .onChange(of: rest) { withAnimation(.smooth) { light = nil } }
         .help("Double-click to reset the light")
         .accessibilityRepresentation {
-            Slider(value: Binding { Double(degrees) } set: { angle = .degrees($0) }, in: 0...359, step: 1) { Text("Light Angle") }
+            Slider(value: Binding { Double(degrees) } set: { light = .degrees($0) }, in: 0...359, step: 1) { Text("Light Angle") }
         }
     }
 }

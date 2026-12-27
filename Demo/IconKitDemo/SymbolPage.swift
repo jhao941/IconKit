@@ -9,14 +9,16 @@ struct SymbolPage: View {
     @State private var weight = SymbolIcon.Weight.regular
     @State private var scale = 1.0
     @State private var style = IconStyle(appearance: .light)
+    @AppStorage(.look) private var look = Generation.ios27
 
     var body: some View {
         DemoPage {
-            SymbolStage(icon: icon(symbol), style: $style)
+            SymbolStage(icon: icon(symbol), look: look, style: $style)
         } controls: {
+            LookSection()
             Section("Symbol") {
                 SymbolField(symbol: $symbol)
-                SymbolGrid(selection: $symbol, icon: icon)
+                SymbolGrid(selection: $symbol, look: look, icon: icon)
             }
             Section("Color") {
                 ColorGrid(selection: $background)
@@ -27,7 +29,7 @@ struct SymbolPage: View {
                 }
             }
             AppearanceSection(style: $style) { appearance in
-                IconView(icon(symbol), appearance: appearance, tint: style.tint)
+                IconView(icon(symbol), appearance: appearance, generation: look, tint: style.tint)
             }
             Section {
                 Picker("Weight", selection: $weight) {
@@ -43,16 +45,20 @@ struct SymbolPage: View {
     }
 }
 
-/// The icon at three sizes. A small one has a larger symbol and no highlights, like the system's.
+/// The icon at three sizes. A small one has a larger symbol, like the system's, and in the look of iOS 27 no highlights.
 private struct SymbolStage: View {
     let icon: SymbolIcon
+    let look: Generation
     @Binding var style: IconStyle
+
+    /// In iOS 26, icons in Settings have the same light as in Icon Composer.
+    private var rest: Angle { .radians(look.light(.iconComposer)) }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 24) {
             ForEach([128.0, 60, 29], id: \.self) { side in
                 VStack(spacing: 10) {
-                    IconView(icon, appearance: style.appearance, tint: style.tint, light: style.light)
+                    IconView(icon, appearance: style.appearance, generation: look, tint: style.tint, light: style.light ?? rest)
                         .animation(style.fade, value: style.appearance)
                         .frame(width: side, height: side)
                     Text("\(Int(side)) pt")
@@ -62,12 +68,13 @@ private struct SymbolStage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottomLeading) { LightDial(angle: $style.light).padding() }
+        .overlay(alignment: .bottomLeading) { LightDial(light: $style.light, rest: rest).padding() }
     }
 }
 
 private struct SymbolGrid: View {
     @Binding var selection: String
+    let look: Generation
     let icon: (String) -> SymbolIcon
 
     private static let symbols = [
@@ -81,7 +88,7 @@ private struct SymbolGrid: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 4) {
             ForEach(Self.symbols, id: \.self) { symbol in
                 Button { selection = symbol } label: {
-                    IconView(icon(symbol))
+                    IconView(icon(symbol), generation: look)
                         .frame(width: 34, height: 34)
                         .padding(5)
                         .background(symbol == selection ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 12))

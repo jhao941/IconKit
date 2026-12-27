@@ -81,8 +81,9 @@ public final class IconRenderer {
     }
 
     /// The icon, `pixels` a side, cut to its shape. `light`: where the light comes from, in radians clockwise from the top; nil: as its
-    /// `generation` has it on the Home Screen, or in Settings for a `SymbolIcon`. `scale`: how many pixels a point has where it is shown. Small icons have other light on their edges; in generation 26
-    /// that goes by their size in points (in 27, so far, by their pixels alone).
+    /// `generation` has it in the place the document names (`place`), or in Settings for a `SymbolIcon`. `scale`: how many pixels a point has where
+    /// it is shown. Small icons have other light on their edges; in generation 26 that goes by their size in points (in 27, so far, by their pixels
+    /// alone), and so does the glass on the Home Screen.
     /// `tint`: Tinted's colour, its alpha how strong it is. `behind`: what Clear and Tinted lie on.
     public func render(_ doc: IconDocument, pixels: Int, scale: Double = 1, light: Double? = nil, tint: RGBA = Look.tint, behind: Behind = .plate) throws -> CGImage {
         try draw(doc, nil, try Steps(self, pixels, doc.generation, scale), light ?? doc.light, tint, behind)
@@ -294,14 +295,15 @@ public final class IconRenderer {
 
     /// Clear and Tinted: that picture on its plate, which is of one colour, or glass over `behind`.
     private func lay(_ picture: MTLTexture, _ frame: Glasses, _ doc: IconDocument, _ toward: SIMD2<Float>, _ tint: RGBA, over behind: MTLTexture?, to done: MTLTexture, _ s: Steps) throws {
-        let look = doc.appearance, made = doc.generation, (plate, grey) = Look.plate(look, tint: tint), rim = Look.rim(look, n)
+        let look = doc.appearance, made = doc.generation, home = made == .ios26 && doc.place == .homeScreen, (plate, grey) = Look.plate(look, tint: tint), rim = Look.rim(look, n)
         var on = Plate(unit: s.unit, screened: look == .tintedDark ? 1 : 0, light: toward, plate: plate, tint: grey, glass: 0,
                        sharp: Float(rim.sharp), soft: Float(rim.soft), dark: Float(rim.dark), darkReach: Float(rim.darkReach)), glass = picture
         if var soft = behind {
-            if made == .ios26 {   // (all in sRGB, though the artwork's tint has the numbers it has in Display P3, as on the Home Screen)
-                var pane = PaneOld(strength: Float(Look.oldPaneBend * s.scale), reach: Float(Look.oldPaneReach * s.scale), corner: Float(Look.oldPaneCorner * Look.cornerRadius) * s.unit,
+            if home {   // (all in sRGB, though the artwork's tint has the numbers it has in Display P3, as there)
+                let k = s.scale * max(1, s.points / Look.oldLargest)
+                var pane = PaneOld(strength: Float(Look.oldPaneBend * k), reach: Float(Look.oldPaneReach * k), corner: Float(Look.oldPaneCorner * Look.cornerRadius) * s.unit,
                                    kind: look == .clearLight ? 0 : look == .clearDark ? 1 : look == .tintedLight ? 2 : 3, tint: Look.oldPaneTint(tint))
-                try s.blur(&soft, Look.oldPaneBlur * s.scale, reach: 3, narrow: (Look.oldPaneSharp, Look.oldPaneCore * s.scale))
+                try s.blur(&soft, Look.oldPaneBlur * k, reach: 3, narrow: (Look.oldPaneSharp, Look.oldPaneCore * k))
                 try s.redraw(&soft) { s.run("paneOld", [$0, frame.shape, frame.field, $1], &pane) }
             } else {
                 let t = Colors.convert(tint, from: Colors.extendedSRGB, to: Colors.extendedP3), size = Double(n)
@@ -311,8 +313,8 @@ public final class IconRenderer {
                 try s.blur(&soft, Look.paneSoftness, reach: 3)
             }
             glass = soft
-            on.glass = 1
-            if look == .tintedDark, made != .ios26 {   // the picture is in Display P3 here, and so is its tint
+            on.glass = home ? 2 : 1
+            if look == .tintedDark, !home {   // the picture is in Display P3 here, and so is its tint
                 let t = Colors.convert(RGBA(Double(grey.x), Double(grey.y), Double(grey.z)), from: Colors.extendedSRGB, to: Colors.extendedP3)
                 on.tint = SIMD3(Float(t.r), Float(t.g), Float(t.b))
             }

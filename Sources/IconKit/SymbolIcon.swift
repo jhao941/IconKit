@@ -88,7 +88,7 @@ public struct IconColor: Hashable, Sendable {
 extension IconDocument {
     /// `points`: the side the icon is shown at. Small ones have a larger symbol, in the look of iOS 27 without highlights and less translucent
     /// (`Look.symbolSteps`); nil: as in a large one.
-    public init(_ icon: SymbolIcon, appearance: Appearance, generation: Generation = .ios27, points: Double? = nil) {
+    public init(_ icon: SymbolIcon, appearance: Appearance, generation: Generation = .ios27, matching place: IconPlace = .homeScreen, points: Double? = nil) {
         let plain = icon.background == .white || icon.background == .black, color: RGBA
         switch appearance {
         case .light: color = icon.color.light
@@ -110,6 +110,7 @@ extension IconDocument {
         }
         self.init(appearance: appearance, background: appearance == .dark ? .systemDark : .automaticGradient(icon.background.light), groups: [group])
         self.generation = generation
+        self.place = place
         isInSettings = true
         highDynamicRange = generation == .ios26
     }

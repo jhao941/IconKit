@@ -113,10 +113,10 @@ Image(decorative: photo, scale: 1)
 IconView(icon, appearance: .clearLight, on: .picture(photo, filling: area))
 ```
 
-暗线绘制在视图的 frame 之外，如果要裁剪视图，请预留一些空间。主屏幕上的图标有这条暗线，Icon Composer 里的没有。要画成 Icon Composer 里的样子，传入 `highlights`：
+暗线绘制在视图的 frame 之外，如果要裁剪视图，请预留一些空间。主屏幕上的图标有这条暗线，Icon Composer 里的没有。IconKit 默认按主屏幕的样子绘制。要画成 Icon Composer 里的样子，传入 `matching`：
 
 ```swift
-IconView(icon, appearance: .clearLight, highlights: .iconComposer, on: .picture(photo, filling: area))
+IconView(icon, appearance: .clearLight, matching: .iconComposer, on: .picture(photo, filling: area))
 ```
 
 使用系统的玻璃时，传入 `on: .glass`。在 iOS 26 和 macOS 26 之前的系统上，图标会改用纯色背景。
@@ -124,6 +124,9 @@ IconView(icon, appearance: .clearLight, highlights: .iconComposer, on: .picture(
 ```swift
 IconView(icon, appearance: .clearLight, on: .glass)
 ```
+
+> [!IMPORTANT]
+> 系统玻璃的样式始终由 App 所在的系统决定。不要把它和另一种样式的图标搭配使用，例如在 iOS 27 上搭配 `generation: .ios26` 的图标。这种情况请改用 IconKit 的玻璃。
 
 要改变光照方向，传入一个角度，从正上方开始顺时针计算：
 
@@ -142,13 +145,20 @@ IconView(icon, generation: .ios26)
 
 在这种样式下，高光更宽、更亮，图标里的图层也不会折射背后的内容。放在图片上时，IconKit 的玻璃外圈没有暗线。
 
-光从正上方略偏左的位置照来。主屏幕上的光会跟随 iPhone 转动，这是没有运动数据时的位置。在 Icon Composer 里，光从左上方照来。要使用那种光照，传入 `highlights: .iconComposer`，也可以自己指定角度：
+默认画成主屏幕上的样子。要画成 Icon Composer 里的样子，传入 `matching`：
 
 ```swift
-IconView(icon, generation: .ios26, highlights: .iconComposer)
+IconView(icon, generation: .ios26, matching: .iconComposer)
 ```
 
-需要图片时，把样式传给 `IconDocument`：
+两者有两处不同：
+
+- **光照**：主屏幕上的光从正上方略偏左的位置照来，并会跟随 iPhone 转动，这是没有运动数据时的位置。在 Icon Composer 里，光从左上方照来。也可以用 `light` 自己指定角度。
+- **IconKit 的玻璃**：主屏幕的玻璃更暗，背后的画面也更模糊；Icon Composer 的更通透。
+
+`SymbolIcon` 始终使用“设置”里图标的光照，它和 Icon Composer 里的相同。
+
+需要图片时，把样式传给 `IconDocument`，它同样支持 `matching`：
 
 ```swift
 let icon = try IconDocument(contentsOf: url, appearance: .dark, generation: .ios26)
@@ -303,7 +313,7 @@ renderer.show(view, context.getCurrentTexture())
 
 演示有两个版本：一个是 iPhone、iPad 和 Mac 上的 App，一个是网页。两个版本都可以查看图标的六种外观、拆开图层、在照片上拖动图标、转动光照，也能打开你自己的 `.icon` 文件。这些文件只会保留在你的设备上。
 
-**App。** App 版还可以用 SF Symbols 制作图标，并对比 IconKit 和系统的玻璃。需要 iOS 18、iPadOS 18、macOS 15 或更高版本。
+**App。** App 版还可以用 SF Symbols 制作图标、在 iOS 27 和 iOS 26 样式之间切换，并对比 IconKit 和系统的玻璃。需要 iOS 18、iPadOS 18、macOS 15 或更高版本。
 
 1. 用 Xcode 打开 `Demo/IconKitDemo.xcodeproj`。
 2. 选择你的 Mac、模拟器或真机，然后点击 Run。使用真机运行时，需要先在 Signing & Capabilities 中选择你的开发团队，并填写一个自己的 Bundle Identifier。

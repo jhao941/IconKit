@@ -18,15 +18,15 @@ public enum Generation: Int, CaseIterable, Sendable {
 
     /// Where the light comes from if nothing else is said, in radians clockwise from the top: in iOS 26 from a little left of it on the Home
     /// Screen, where it follows the iPhone (this is where it is at rest), and from the top left in Icon Composer; since then from the top.
-    public func light(_ h: Highlights = .homeScreen) -> Double { self != .ios26 ? 0 : h == .homeScreen ? -.pi / 10 : -.pi / 4 }
+    public func light(_ p: IconPlace = .homeScreen) -> Double { self != .ios26 ? 0 : p == .homeScreen ? -.pi / 10 : -.pi / 4 }
 }
 
-/// Whose light an icon has on its edges. In the look of iOS 26 this is where it comes from (`Generation.light`), in that of iOS 27 whether the
-/// glass below Clear and Tinted has a thin dark line around it.
-public enum Highlights: String, CaseIterable, Sendable {
-    /// As on the Home Screen, with that line.
+/// Where Apple shows an icon the way it is drawn here. In the look of iOS 26 two things differ: where the light comes from (`Generation.light`), and
+/// IconKit's glass below Clear and Tinted. In that of iOS 27 it is only whether that glass has a thin dark line around it.
+public enum IconPlace: String, CaseIterable, Sendable {
+    /// The Home Screen. There the glass of iOS 26 is darker and blurs more, and that of iOS 27 has the line.
     case homeScreen
-    /// As in Icon Composer, without it.
+    /// Icon Composer's canvas.
     case iconComposer
 }
 
@@ -120,11 +120,13 @@ public struct IconDocument: Sendable {
     public static let canvas = 1024.0
     public let appearance: Appearance
     public var generation = Generation.ios27
+    /// Which icons it looks like, where those on the Home Screen and in Icon Composer differ. `IconRenderer` never draws the line of iOS 27.
+    public var place = IconPlace.homeScreen
     /// Whether it is drawn as in Settings and other lists, which show pictures iOS made of the icons. Those of iOS 26 have a thin line around
     /// pale and dark icons, and highlights on a pale background lie nearer to the edge. (In iOS 27 it makes no difference.)
     package var isInSettings = false
     /// Where the light comes from if nothing else is said.
-    var light: Double { generation.light(isInSettings ? .iconComposer : .homeScreen) }
+    var light: Double { generation.light(isInSettings ? .iconComposer : place) }   // (in Settings it is the same as in Icon Composer)
     public var background: Fill
     public var groups: [Group]                          // bottom to top
     /// Whether highlights are brighter than white. If not, `IconRenderer` makes an ordinary 8-bit picture, as the system does of the icons in
@@ -133,8 +135,8 @@ public struct IconDocument: Sendable {
 
     init(appearance: Appearance, background: Fill, groups: [Group]) { self.appearance = appearance; self.background = background; self.groups = groups }
 
-    public init(contentsOf icon: URL, appearance: Appearance, generation: Generation = .ios27) throws {
-        self.appearance = appearance; self.generation = generation
+    public init(contentsOf icon: URL, appearance: Appearance, generation: Generation = .ios27, matching place: IconPlace = .homeScreen) throws {
+        self.appearance = appearance; self.generation = generation; self.place = place
         let data = try Data(contentsOf: icon.appendingPathComponent("icon.json"))
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
         let assets = icon.appendingPathComponent("Assets"), r = Values(root, appearance)

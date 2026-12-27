@@ -142,11 +142,12 @@ IconView(icon, appearance: .clearLight, on: .picture(photo, filling: area))
 ```
 
 The dark line is drawn just outside the view’s frame, so leave a little room if you
-clip the view. Icons on the Home Screen have it, and icons in Icon Composer don’t. To
-draw the icon as Icon Composer does, pass `highlights`:
+clip the view. Icons on the Home Screen have it, and icons in Icon Composer don’t.
+IconKit draws icons as on the Home Screen. To match Icon Composer instead, pass
+`matching`:
 
 ```swift
-IconView(icon, appearance: .clearLight, highlights: .iconComposer, on: .picture(photo, filling: area))
+IconView(icon, appearance: .clearLight, matching: .iconComposer, on: .picture(photo, filling: area))
 ```
 
 For the system’s glass, use `on: .glass`. In earlier versions than iOS 26 and
@@ -155,6 +156,11 @@ macOS 26, the icon appears on a plain background instead.
 ```swift
 IconView(icon, appearance: .clearLight, on: .glass)
 ```
+
+> [!IMPORTANT]
+> The system’s glass always has the look of the system your app runs on. Don’t combine it
+> with an icon in another look, such as one with `generation: .ios26` on iOS 27. Use
+> IconKit’s glass there.
 
 To turn the light, pass an angle, measured clockwise from the top:
 
@@ -175,15 +181,25 @@ IconView(icon, generation: .ios26)
 In that look, highlights are wider and brighter, and the layers of an icon don’t bend
 what’s behind them. On a picture, IconKit’s glass has no dark line around it.
 
-The light comes from a little left of the top. On the Home Screen it follows the iPhone,
-and this is where it is without motion. In Icon Composer, it comes from the top left. To
-get that light, pass `highlights: .iconComposer`, or pass an angle of your own:
+By default, icons look as they do on the Home Screen. To match Icon Composer instead, pass
+`matching`:
 
 ```swift
-IconView(icon, generation: .ios26, highlights: .iconComposer)
+IconView(icon, generation: .ios26, matching: .iconComposer)
 ```
 
-For an image, pass the generation to `IconDocument`:
+Two things are different there:
+
+- **Light.** On the Home Screen, it comes from a little left of the top. It follows the
+  iPhone, and this is where it is without motion. In Icon Composer, it comes from the top
+  left. You can also pass an angle of your own as `light`.
+- **IconKit’s glass.** The Home Screen’s is darker and blurs the picture more. Icon
+  Composer’s is clearer.
+
+A `SymbolIcon` always has the light of icons in Settings, which is the same as in Icon
+Composer.
+
+For an image, pass the generation to `IconDocument`, which also takes `matching`:
 
 ```swift
 let icon = try IconDocument(contentsOf: url, appearance: .dark, generation: .ios26)
@@ -364,9 +380,9 @@ There’s a demo app for iPhone, iPad and Mac, and one for the web. Both show an
 in its six appearances and take its layers apart. You can drag the icon over a
 photo, turn the light and open your own `.icon` documents. They stay on your device.
 
-**App.** The app also makes icons from SF Symbols and lets you compare IconKit’s glass
-with the system’s. It requires iOS 18, iPadOS 18 or
-macOS 15, or later.
+**App.** The app also makes icons from SF Symbols, switches between the looks of iOS 27
+and iOS 26, and lets you compare IconKit’s glass with the system’s. It requires iOS 18,
+iPadOS 18 or macOS 15, or later.
 
 1. Open `Demo/IconKitDemo.xcodeproj` in Xcode.
 2. Choose your Mac, a simulator or your device, then click Run. For your device,

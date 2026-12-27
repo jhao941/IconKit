@@ -4,7 +4,8 @@ import SwiftUI
 /// What an icon is drawn with.
 struct IconStyle: Equatable {
     var appearance: Appearance
-    var light = Angle.zero
+    /// nil: as the look has it.
+    var light: Angle?
     var color = Color(.sRGB, red: 0.18, green: 0.48, blue: 1)
     var strength = 0.6
     var fades = true
@@ -20,16 +21,18 @@ struct IconPage: View {
     @Environment(IconLibrary.self) private var library
     @State private var style = IconStyle(appearance: .light)
     @State private var layers = LayerOptions()
+    @AppStorage(.look) private var look = Generation.ios27
 
     var body: some View {
         DemoPage {
-            IconStage(icon: library.selection.url, style: $style, layers: $layers)
+            IconStage(icon: library.selection.url, look: look, style: $style, layers: $layers)
         } controls: {
+            LookSection()
             IconSection()
             AppearanceSection(style: $style, canFade: false) { appearance in
-                IconView(library.selection.url, appearance: appearance, tint: style.tint)
+                IconView(library.selection.url, appearance: appearance, generation: look, tint: style.tint)
             }
-            if layers.isApart {
+            if layers.isApart, look.hasLayers {
                 LayerSection(layers: $layers)
             }
         }
@@ -43,21 +46,65 @@ struct LayerOptions: Equatable {
     var glassThroughGlass = true
 }
 
+private extension Generation {
+    /// Whether `IconStackView` can draw it. It has only the look of iOS 27.
+    var hasLayers: Bool { self == .ios27 }
+}
+
 private struct IconStage: View {
     let icon: URL
+    let look: Generation
     @Binding var style: IconStyle
     @Binding var layers: LayerOptions
     @Environment(\.colorScheme) private var scheme
     /// The camera as a gesture began.
     @State private var start: IconStack.Camera?
 
+    private var rest: Angle { .radians(look.light()) }
+
     var body: some View {
+        picture
+            .overlay(alignment: .bottom) {
+                HStack {
+                    LightDial(light: $style.light, rest: rest)
+                    Spacer()
+                    Picker("View", selection: look.hasLayers ? $layers.isApart : .constant(false)) {
+                        Text("2D").tag(false)
+                        Text("3D").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(!look.hasLayers)
+                    .help(look.hasLayers ? "Show the icon flat or its layers apart" : "The layers can only be shown in the look of iOS 27")
+                }
+                .padding()
+            }
+    }
+
+    @ViewBuilder private var picture: some View {
+        if look.hasLayers {
+            stack
+        } else {
+            // As large as the stack's flat icon, and in the same place.
+            GeometryReader { stage in
+                let side = min(stage.size.width, stage.size.height) * IconStack.Camera.front.zoom
+                IconView(icon, appearance: style.appearance, generation: look, tint: style.tint, light: style.light ?? rest)
+                    .frame(width: side, height: side)
+                    .position(x: stage.size.width / 2, y: stage.size.height / 2 + IconStack.Camera.front.offset.y * side)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Icon")
+        }
+    }
+
+    private var stack: some View {
         IconStackView(
             icon,
             camera: layers.isApart ? layers.camera : .front,
             appearance: style.appearance,
             tint: style.tint,
-            light: style.light,
+            light: style.light ?? rest,
             stage: .stage(scheme),
             rimOnLayers: layers.rimOnLayers,
             glassThroughGlass: layers.glassThroughGlass
@@ -68,20 +115,6 @@ private struct IconStage: View {
             withAnimation(.smooth) { layers.camera = .start }
         }
         .accessibilityLabel(layers.isApart ? "Layers of the icon" : "Icon")
-        .overlay(alignment: .bottom) {
-            HStack {
-                LightDial(angle: $style.light)
-                Spacer()
-                Picker("View", selection: $layers.isApart) {
-                    Text("2D").tag(false)
-                    Text("3D").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
-            .padding()
-        }
     }
 
     private var rotation: some Gesture {

@@ -15,7 +15,9 @@ public struct IconView: View, Animatable {
     public enum Ground {
         /// The plate of one colour Icon Composer shows them on.
         case plate
-        /// The system's Liquid Glass, over whatever is behind the view; the plate where there is none (before iOS 26 and macOS 26).
+        /// The system's Liquid Glass, over whatever is behind the view; the plate where there is none (before iOS 26 and macOS 26). It is always
+        /// that of the system the app runs on, whatever the icon's `generation`: on iOS 27 use it only for icons in the look of iOS 27, on
+        /// iOS 26 only for those in that of iOS 26. For the other look take `picture`.
         case glass
         /// Glass drawn by IconKit, over a picture that lies behind the view. Its rim is as wide as the system's icons have it, and the light
         /// turns it too. `filling`: the area the picture fills, as `scaledToFill` lays it, in a coordinate space the view is in. The icon can
@@ -35,27 +37,28 @@ public struct IconView: View, Animatable {
     @State private var latest: PaneScene?
 
     /// `appearance`: nil follows the app, Default or Dark. `generation`: the look of iOS 26 or the one since. `tint`: Tinted's colour, its
-    /// opacity how strong it is. `light`: where the light comes from, clockwise from the top; nil: as that look has it. `highlights`:
-    /// as on the Home Screen or as in Icon Composer. On the Home Screen of iOS 27 the glass below Clear and Tinted has a thin dark line around
-    /// it, so IconKit's (`.picture`) has it too; it lies just outside the view, and is strongest at the sides that the light doesn't face.
-    public init(_ icon: URL, appearance: Appearance? = nil, generation: Generation = .ios27, highlights: Highlights = .homeScreen, tint: Color? = nil, light: Angle? = nil, on ground: Ground = .plate) {
-        self.init(.file(icon, generation), appearance, tint, light ?? .radians(generation.light(highlights)), ground, highlights)
+    /// opacity how strong it is. `light`: where the light comes from, clockwise from the top; nil: as that look has it. `matching`:
+    /// drawn as on the Home Screen or as in Icon Composer, which differ in the light (iOS 26) and in the glass below Clear and Tinted
+    /// (`.picture`). On the Home Screen of iOS 27 that has a thin dark line around it, which lies just outside the view and is strongest at the
+    /// sides that the light doesn't face.
+    public init(_ icon: URL, appearance: Appearance? = nil, generation: Generation = .ios27, matching place: IconPlace = .homeScreen, tint: Color? = nil, light: Angle? = nil, on ground: Ground = .plate) {
+        self.init(.file(icon, generation, generation == .ios26 ? place : .homeScreen), appearance, tint, light ?? .radians(generation.light(place)), ground, place)
     }
-    /// An SF Symbol on a colour, as in Settings. `highlights` only make a difference on IconKit's glass, for the line around it.
-    public init(_ icon: SymbolIcon, appearance: Appearance? = nil, generation: Generation = .ios27, highlights: Highlights = .homeScreen, tint: Color? = nil, light: Angle? = nil, on ground: Ground = .plate) {
-        self.init(.symbol(icon, generation), appearance, tint, light ?? .radians(generation.light(.iconComposer)), ground, highlights)
+    /// An SF Symbol on a colour, as in Settings, whose light it always has. `matching` only makes a difference on IconKit's glass.
+    public init(_ icon: SymbolIcon, appearance: Appearance? = nil, generation: Generation = .ios27, matching place: IconPlace = .homeScreen, tint: Color? = nil, light: Angle? = nil, on ground: Ground = .plate) {
+        self.init(.symbol(icon, generation, generation == .ios26 ? place : .homeScreen), appearance, tint, light ?? .radians(generation.light(.iconComposer)), ground, place)
     }
-    private init(_ icon: Subject, _ appearance: Appearance?, _ tint: Color?, _ light: Angle, _ ground: Ground, _ highlights: Highlights) {
-        self.icon = icon; self.appearance = appearance; self.tint = tint; self.light = light.radians; self.ground = ground; line = highlights == .homeScreen ? 1 : 0
+    private init(_ icon: Subject, _ appearance: Appearance?, _ tint: Color?, _ light: Angle, _ ground: Ground, _ place: IconPlace) {
+        self.icon = icon; self.appearance = appearance; self.tint = tint; self.light = light.radians; self.ground = ground; line = place == .homeScreen ? 1 : 0
     }
 
-    @available(*, deprecated, message: "Use highlights: .homeScreen, or .iconComposer for no line.")
+    @available(*, deprecated, message: "Use matching: .homeScreen, or .iconComposer for no line.")
     public init(_ icon: URL, appearance: Appearance? = nil, generation: Generation = .ios27, tint: Color? = nil, light: Angle? = nil, on ground: Ground = .plate, lineAroundGlass: Bool) {
-        self.init(icon, appearance: appearance, generation: generation, highlights: lineAroundGlass ? .homeScreen : .iconComposer, tint: tint, light: light, on: ground)
+        self.init(icon, appearance: appearance, generation: generation, matching: lineAroundGlass ? .homeScreen : .iconComposer, tint: tint, light: light, on: ground)
     }
-    @available(*, deprecated, message: "Use highlights: .homeScreen, or .iconComposer for no line.")
+    @available(*, deprecated, message: "Use matching: .homeScreen, or .iconComposer for no line.")
     public init(_ icon: SymbolIcon, appearance: Appearance? = nil, tint: Color? = nil, light: Angle = .zero, on ground: Ground = .plate, lineAroundGlass: Bool) {
-        self.init(icon, appearance: appearance, highlights: lineAroundGlass ? .homeScreen : .iconComposer, tint: tint, light: light, on: ground)
+        self.init(icon, appearance: appearance, matching: lineAroundGlass ? .homeScreen : .iconComposer, tint: tint, light: light, on: ground)
     }
 
     public var body: some View {
@@ -284,20 +287,21 @@ extension Bright: UIViewRepresentable {
 
 /// What a view shows an icon of.
 enum Subject: Hashable, Sendable {
-    case file(URL, Generation = .ios27), symbol(SymbolIcon, Generation = .ios27)
+    /// (The place only counts in generation 26. In 27 it changes nothing but the line, which is no part of the icon.)
+    case file(URL, Generation = .ios27, IconPlace = .homeScreen), symbol(SymbolIcon, Generation = .ios27, IconPlace = .homeScreen)
 
     /// The size it looks the same as at `side` points. nil: it doesn't go by that, or it is large.
     func step(_ side: Double) -> Double? {
-        guard case .symbol(_, let look) = self, side < Look.symbolSteps[2] else { return nil }
+        guard case .symbol(_, let look, _) = self, side < Look.symbolSteps[2] else { return nil }
         return Look.symbolSteps.dropLast().first { side <= $0 } ?? (look == .ios26 ? nil : Look.symbolSteps[2] - 1)
     }
     /// A point's pixels where the look goes by points (generation 26); 1 elsewhere, for one picture to serve all.
     func density(_ scale: Double) -> Double { generation == .ios26 ? scale : 1 }
-    var generation: Generation { switch self { case .file(_, let look), .symbol(_, let look): look } }
+    var generation: Generation { switch self { case .file(_, let look, _), .symbol(_, let look, _): look } }
     func document(_ appearance: Appearance, points: Double? = nil) throws -> IconDocument {
         switch self {
-        case .file(let url, let look): try IconDocument(contentsOf: url, appearance: appearance, generation: look)
-        case .symbol(let icon, let look): IconDocument(icon, appearance: appearance, generation: look, points: points)
+        case .file(let url, let look, let place): try IconDocument(contentsOf: url, appearance: appearance, generation: look, matching: place)
+        case .symbol(let icon, let look, let place): IconDocument(icon, appearance: appearance, generation: look, matching: place, points: points)
         }
     }
 }

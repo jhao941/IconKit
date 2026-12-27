@@ -103,13 +103,22 @@ the median, and how many icons are under 2 levels.
   in a test app. Without a directed light it looks like the Home Screen, mostly within
   0.7 level. With light from −18°, −45° and 100°, 20 icons of 64 points in Clear Light,
   Clear Dark and Tinted Light have a median of 0.5 to 0.7 level inside and 0.9 to 1.0 at
-  the edge, and a worst case of 1.5 and 5. At 24, 40 and 120 points, two test icons
-  differ by up to 0.6 inside and 1.6 at the edge. Tinted Dark is left out: in the test
-  app the artwork took the tint’s sRGB numbers, unlike on the Home Screen, so it differs
-  by about 1.6 inside.
+  the edge, and a worst case of 1.5 and 5. At 24 and 40 points, two test icons differ by
+  up to 0.6 inside and 1.6 at the edge. Above 84 points, IconKit’s glass bends and blurs
+  more than the system’s, on purpose. Tinted Dark is left out: in the test app the artwork
+  took the tint’s sRGB numbers, unlike on the Home Screen, so it differs by about 1.6
+  inside.
 - In six places over a busy picture, the same glass differs by 0.3 to 2.6 levels, and by 0.4
   to 4 levels within 4 points of the edge. This leaves out colors that are too vivid for the
   simulator’s sRGB pictures, which are nearly all of them in Clear Dark in one place.
+- As in Icon Composer (`IconPlace.iconComposer`), 13 icons in Clear and Tinted were compared
+  on IconKit’s glass over two photos, at 512 pixels, with the renderer that Icon Composer
+  uses in its iOS 26 mode. The median is 0.6 to 1.0 level for each appearance and photo, and
+  the worst case is 1.8. In the look of iOS 27, the same pictures have medians of 0.6 to 1.2
+  and a worst case of 1.4.
+- That glass alone, without artwork, was compared at 120, 192, 400 and 1024 pixels over a
+  photo with a grid. It differs by 0.8 to 1.8 levels in Clear Light and 0.5 to 0.8 in
+  Clear Dark.
 - On the system’s glass, these icons differ from the Home Screen by 4 to 14 levels in Clear
   Light and 1 to 7 in Clear Dark. The tints for Tinted Light and Tinted Dark differ by about
   12 and 6 levels on plain colors.
