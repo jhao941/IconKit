@@ -213,6 +213,7 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
         let out = try Self.texture(r.device, .rgba16Float, size.width, size.height, small: false, shared: true)
         guard let c = r.queue.makeCommandBuffer() else { throw IconRenderer.Failure.noMemory }
         try draw(camera, to: out, c, light: light, tint: tint, stage: stage, rims: rims, through: through)
+        try c.bring(out)
         c.commit(); c.waitUntilCompleted()
         if let e = c.error { throw e }
         time = (c.gpuEndTime - c.gpuStartTime) * 1000
@@ -369,7 +370,7 @@ public final class IconStack: @unchecked Sendable {   // (one thread at a time)
         let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: w, height: h, mipmapped: small)
         if small { t.mipmapLevelCount = min(t.mipmapLevelCount, 5) }   // (as far as the room around the parts goes)
         if slices > 0 { t.textureType = .type2DArray; t.arrayLength = slices }
-        t.usage = [.shaderRead, .shaderWrite]; t.storageMode = shared ? .shared : .private
+        t.usage = [.shaderRead, .shaderWrite]; t.storageMode = shared ? d.storage : .private
         guard let t = d.makeTexture(descriptor: t) else { throw IconRenderer.Failure.noMemory }
         return t
     }

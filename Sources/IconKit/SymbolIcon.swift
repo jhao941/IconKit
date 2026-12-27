@@ -196,7 +196,7 @@ final class SymbolPicture: @unchecked Sendable {   // (nothing in it changes)
 
     /// In white on an empty canvas, `page` large (y up): each pixel takes the mean of what lies in it.
     func draw(in c: CGContext, _ page: CGRect) {
-        guard page.width > 0, page.height > 0, let to = c.data?.assumingMemoryBound(to: SIMD4<Float16>.self) else { return }
+        guard page.width > 0, page.height > 0, let to = c.data?.assumingMemoryBound(to: Half4.self) else { return }
         // For each column (row) of the canvas from the first with anything: which of the picture's lie in it, and how much of the first and the last.
         func spans(_ n: Int, _ start: Double, _ length: Double, _ count: Int) -> (first: Int, [(from: Int, to: Int, head: Float, tail: Float)]) {
             let a = max(Int(start.rounded(.down)), 0), b = min(Int((start + length).rounded(.up)), n), k = Double(count) / length
@@ -230,7 +230,7 @@ final class SymbolPicture: @unchecked Sendable {   // (nothing in it changes)
                     for x in 0..<n { sum[x] += line[x] * k }
                 }
                 let out = to + (top + y) * row + left
-                for x in 0..<n { out[x] = SIMD4(repeating: Float16(min(sum[x], 1))) }
+                for x in 0..<n { out[x] = Half4(repeating: Half(min(sum[x], 1))) }
             }
         }
     }

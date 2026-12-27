@@ -349,7 +349,7 @@ public final class IconRenderer {
             var rim = Rim(unit: unit, light: toward, line: Float(edges.line))
             if old { s.run("finishOld", [picture, shape, edge, line ?? s.nothing, done], &rim, Self.rimOld(doc, s)) } else { s.run("finish", [picture, shape, edge, done], &rim) }
         }
-        try s.finish()
+        try s.finish(reading: done)
         let bright = try image(done, space, old ? 1 : 1.2)
         if case .nothing = behind { return bright }
         return doc.highDynamicRange ? bright : try Self.standard(bright)
@@ -379,7 +379,7 @@ public final class IconRenderer {
     /// A picture drawn over `.nothing`, to mix with another.
     func texture(_ picture: CGImage) -> MTLTexture? {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: picture.width, height: picture.height, mipmapped: false)
-        d.storageMode = .shared
+        d.storageMode = device.storage
         guard let t = device.makeTexture(descriptor: d), let data = picture.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return nil }
         t.replace(region: MTLRegionMake2D(0, 0, picture.width, picture.height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: picture.bytesPerRow)
         return t
@@ -388,7 +388,7 @@ public final class IconRenderer {
     func crossfade(_ first: MTLTexture, _ others: [(picture: MTLTexture, share: Double)], pixels: Int) throws -> CGImage {
         let s = try Steps(self, pixels); var done = first
         for o in others { var share = Float(o.share); try s.redraw(&done) { s.run("crossfade", [$0, o.picture, $1], &share) } }
-        try s.finish()
+        try s.finish(reading: done)
         return try image(done, Colors.extendedP3)
     }
 
@@ -441,7 +441,7 @@ public final class IconRenderer {
         c.interpolationQuality = .high
         c.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
-        d.storageMode = .shared
+        d.storageMode = device.storage
         guard let t = device.makeTexture(descriptor: d), let bytes = c.data else { return nil }
         t.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: width * 4)
         return t
@@ -519,9 +519,10 @@ public final class IconRenderer {
             return a
         }
 
-        /// `then`: more to do for the GPU after that.
-        func finish(then: (MTLCommandBuffer) -> Void = { _ in }) throws {
+        /// `reading`: the picture the CPU reads afterwards; `then`: more to do for the GPU after that.
+        func finish(reading picture: MTLTexture? = nil, then: (MTLCommandBuffer) -> Void = { _ in }) throws {
             e.endEncoding(); ended = true
+            if let picture { try commands.bring(picture) }
             then(commands)
             commands.commit()
             commands.waitUntilCompleted()
@@ -575,8 +576,31 @@ public final class IconRenderer {
         if let i = pool.lastIndex(where: { $0.pixelFormat == format }) { return pool.remove(at: i) }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: n, height: n, mipmapped: false)
         d.usage = [.shaderRead, .shaderWrite]
-        d.storageMode = .shared
+        d.storageMode = device.storage
         guard let t = device.makeTexture(descriptor: d) else { throw Failure.noMemory }
         return t
+    }
+}
+
+// ---- Textures the CPU fills or reads
+
+extension MTLDevice {
+    /// Where they are kept. Only Apple's graphics share them with the CPU; with Intel's and AMD's each has a copy of its own.
+    var storage: MTLStorageMode {
+        #if os(macOS) || targetEnvironment(macCatalyst)
+        if !supportsFamily(.apple1) { return .managed }
+        #endif
+        return .shared
+    }
+}
+extension MTLCommandBuffer {
+    /// What the GPU has drawn into this one so far is there for the CPU, too, once all is done.
+    func bring(_ t: MTLTexture) throws {
+        #if os(macOS) || targetEnvironment(macCatalyst)
+        guard t.storageMode == .managed else { return }
+        guard let b = makeBlitCommandEncoder() else { throw IconRenderer.Failure.noMemory }
+        b.synchronize(resource: t)
+        b.endEncoding()
+        #endif
     }
 }
