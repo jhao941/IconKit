@@ -215,6 +215,26 @@ The web version, in Chrome, compared with the Swift version (median / worst icon
 - In WebKit, 126 flat pictures have a median of 0.06 and a worst case of 0.27, and
   130 with the layers apart have 0.04 and 0.27.
 
+The same in the look of iOS 26, at 1×:
+
+| Pixels | Default | Dark | Clear Light | Clear Dark | Tinted Light | Tinted Dark |
+| --- | --- | --- | --- | --- | --- | --- |
+| 512 | 0.06 / 0.20 | 0.04 / 0.12 | 0.01 / 0.06 | 0.03 / 0.10 | 0.02 / 0.06 | 0.01 / 0.04 |
+| 120 | 0.07 / 0.19 | 0.07 / 0.16 | 0.03 / 0.14 | 0.05 / 0.23 | 0.04 / 0.14 | 0.03 / 0.10 |
+| 48 | 0.12 / 0.36 | 0.13 / 0.35 | 0.06 / 0.31 | 0.11 / 0.52 | 0.07 / 0.31 | 0.05 / 0.22 |
+| 24 | 0.15 / 0.54 | 0.19 / 0.49 | 0.08 / 0.40 | 0.16 / 0.68 | 0.11 / 0.41 | 0.08 / 0.29 |
+| Layers apart | 0.11 / 0.48 | 0.06 / 0.63 | 0.03 / 0.49 | 0.04 / 0.81 | 0.03 / 0.46 | 0.02 / 0.40 |
+
+- With the layers apart, the worst case is the same icon in every appearance. The two versions
+  cut out its bitmap image at different pixels, so they smooth its edges a little
+  differently. All other icons are within 0.4 level.
+- With other light, over a picture as on the Home Screen and as in Icon Composer, and at 3×,
+  288 more pictures differ by 0.12 level at most, and 48 without a background by 0.27. With
+  the layers closed, half open, seen from the other side and with both 3D options off, 288
+  more differ by 0.15 at most.
+- In WebKit, 210 flat pictures have a worst case of 0.36, and 184 with the layers apart have
+  0.31. The medians are 0.03 and 0.04.
+
 ## Speed on Apple platforms
 
 Time to draw one icon and return it as an image. *Prepared* is the time to
@@ -274,3 +294,6 @@ In Chrome on a Mac with M4:
   300 MB of memory. This was measured with four icons of 3 to 21 layers.
 - Glass through glass adds 0.3 to 1.5 ms to a view, measured with five icons that
   use it.
+- In the look of iOS 26, four icons took as long as in that of iOS 27. Its shaders are made
+  when an icon first needs them. In the web demo, this took 1.8 seconds the first time, and 0.5
+  after the page was loaded again.

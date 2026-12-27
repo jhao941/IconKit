@@ -381,15 +381,26 @@ const view = stack.draw(camera({ yaw: 0.4 }), canvas.width, canvas.height)
 renderer.show(view, context.getCurrentTexture())
 ```
 
+To draw an icon as iOS 26 does, pass a generation when you read it. To match Icon Composer
+instead of the Home Screen, also pass `matching: 'icon-composer'`. As the light on small
+icons depends on their size in points, tell the renderer how many pixels a point has:
+
+```js
+const old = await read(await IconFile.at('icons/Sunset.icon'), 'default', { generation: 26 })
+const drawn = renderer.render(old, canvas.width, { scale: devicePixelRatio })
+```
+
+For what is different in that look, see [Use the look of iOS 26](#use-the-look-of-ios-26).
+
 ### Try the demos
 
 There’s a demo app for iPhone, iPad and Mac, and one for the web. Both show an icon
-in its six appearances and take its layers apart. You can drag the icon over a
-photo, turn the light and open your own `.icon` documents. They stay on your device.
+in its six appearances and in the looks of iOS 27 and iOS 26, and take its layers
+apart. You can drag the icon over a photo, turn the light and open your own `.icon`
+documents. They stay on your device.
 
-**App.** The app also makes icons from SF Symbols, switches between the looks of iOS 27
-and iOS 26, and lets you compare IconKit’s glass with the system’s. It requires iOS 18,
-iPadOS 18 or macOS 15, or later.
+**App.** The app also makes icons from SF Symbols and lets you compare IconKit’s glass
+with the system’s. It requires iOS 18, iPadOS 18 or macOS 15, or later.
 
 1. Open `Demo/IconKitDemo.xcodeproj` in Xcode.
 2. Choose your Mac, a simulator or your device, then click Run. For your device,
@@ -429,7 +440,6 @@ For details, see:
 
 - Icons have the look of iOS 27 and macOS 27, or of iOS 26, and the shape of an iOS
   icon. Settings for a single platform or for right-to-left languages are ignored.
-- The web version doesn’t have the look of iOS 26.
 - Text, patterns, filters and markers in SVG files aren’t drawn. Convert them
   to shapes first.
 - IconKit’s glass doesn’t work over live content, such as a list that scrolls, or in

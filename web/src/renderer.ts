@@ -1,15 +1,18 @@
 import { type RGBA, gray, lightness, toP3 } from './color.js'
-import { type Fill, type Group, type IconDocument, type Layer, canvas, colors, isMono } from './document.js'
+import { type Generation, type Group, type IconDocument, type Layer, canvas, colors, isMono, restLight, span } from './document.js'
 import { type Matrix, Path, type Point, type Rect, then } from './geometry.js'
-import { bendReach, edges, fade, look, plate as plateOf, rim as rimOf, tint as ownTint } from './look.js'
+import { bendReach, edges, fade, look, old, oldEdges, oldPaneTint, oldPlateLight, oldRim, plate as plateOf, rim as rimOf, tint as ownTint } from './look.js'
+import { oldShaders } from './oldShaders.js'
 import type { Picture } from './picture.js'
 import { Raster } from './raster.js'
 import { kernels, shaders } from './shaders.js'
 import { passes, taps } from './resample.js'
 
 export interface Options {
-  /** Where the light comes from, in radians clockwise from the top. */
+  /** Where the light comes from, in radians clockwise from the top. If not said: as the document's look has it (`restLight`). */
   light?: number
+  /** How many pixels a point has where the icon is shown (1). In the look of iOS 26 the light on edges and the Home Screen's glass go by its size in points; in that of iOS 27 they go by its pixels alone. (A prepared icon has its own.) */
+  scale?: number
   /** Tinted's color, its alpha how strong it is. */
   tint?: RGBA
   /** What Clear and Tinted lie on: the plate Icon Composer exports them on (one color each), glass over a picture that covers the icon's square, or nothing. */
@@ -22,7 +25,7 @@ export interface Drawn { texture: GPUTexture; pixels: number; space: 'srgb' | 'd
 export interface Glass { shape: GPUTexture; field: GPUTexture; ways?: GPUTexture }
 export interface Whole { values: number[]; fade: number[]; veil: boolean }
 /** A group: its layers' fills and its shadow, its glass, and how it is laid on the picture below. */
-interface Parts { fills: GPUTexture; shadow: GPUTexture; glass: Glass[]; end: Whole }
+interface Parts { fills: GPUTexture; shadow: GPUTexture; glass: Glass[]; end: Whole; /** In the look of iOS 26: how deep each pixel lies in the glass. */ deep?: GPUTexture }
 /** A layer's artwork as pixels of the whole canvas. */
 export interface Artwork {
   art: GPUTexture
@@ -37,7 +40,7 @@ export interface Artwork {
  * The parts of an icon that stay the same whatever the light, the tint and what is behind it. With them it is drawn again in a fraction of the
  * time: for an icon that moves, not for one that stands still (at 512 px they take some 35 MB). To be given back with `renderer.release`.
  */
-export interface Prepared { document: IconDocument; pixels: number; plate: GPUTexture; frame: Glass; groups: (Parts | undefined)[] }
+export interface Prepared { document: IconDocument; pixels: number; scale: number; plate: GPUTexture; frame: Glass; groups: (Parts | undefined)[] }
 
 const everywhere = [-1e6, -1e6, 1e6, 1e6]
 export const usage = { sampled: 4, storage: 8, copyTo: 2, copyFrom: 1, target: 16 }   // (GPUTextureUsage, which isn't there before a page asks for WebGPU)
@@ -51,6 +54,8 @@ export class IconRenderer {
   /** Textures to use again. */
   private pool: GPUTexture[] = []
   private size = 0
+  /** The shaders with those of the look of iOS 26, once it is drawn. */
+  private old: GPUShaderModule | undefined
   private readonly shows = new Map<GPUTextureFormat, GPURenderPipeline>()
 
   private constructor(device: GPUDevice) {
@@ -77,20 +82,27 @@ export class IconRenderer {
     await Promise.all(names.map(async k => { this.pipelines.set(k, await this.device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: k } })) }))
   }
 
+  /** A step by its name. (Those that only a flat icon in the look of iOS 26 takes are made when it is first drawn, to keep no other waiting.) */
+  kernel(name: string): GPUComputePipeline {
+    let p = this.pipelines.get(name)
+    if (!p) this.pipelines.set(name, p = this.device.createComputePipeline({ layout: 'auto', compute: { module: this.old ??= this.device.createShaderModule({ code: shaders + oldShaders }), entryPoint: name } }))
+    return p
+  }
+
   /** The icon, `pixels` a side, cut to its shape. What comes back is the caller's, who gives it back with `release`. */
   render(doc: IconDocument, pixels: number, options: Options = {}): Drawn { return this.draw(doc, undefined, pixels, options) }
 
-  /** Makes an icon ready to be drawn again and again, under a turning light or over a moving background. */
-  prepare(doc: IconDocument, pixels: number): Prepared {
+  /** Makes an icon ready to be drawn again and again, under a turning light or over a moving background. `scale`: as in `Options`. */
+  prepare(doc: IconDocument, pixels: number, scale = 1): Prepared {
     const s = new Steps(this, pixels), plate = this.plate(doc, s), groups = doc.groups.map(g => this.parts(g, doc, s)), frame = this.frame(doc, s)
-    s.finish([plate, ...textures(frame), ...groups.flatMap(g => g ? [g.fills, g.shadow, ...g.glass.flatMap(textures)] : [])])
-    return { document: doc, pixels, plate, frame, groups }
+    s.finish([plate, ...textures(frame), ...groups.flatMap(g => g ? partsOf(g) : [])])
+    return { document: doc, pixels, scale, plate, frame, groups }
   }
   renderPrepared(icon: Prepared, options: Options = {}): Drawn { return this.draw(icon.document, icon, icon.pixels, options) }
 
   /** For the next picture of that size, or none. */
   release(it: Drawn | Prepared) {
-    const all = 'texture' in it ? [it.texture] : [it.plate, ...textures(it.frame), ...it.groups.flatMap(g => g ? [g.fills, g.shadow, ...g.glass.flatMap(textures)] : [])]
+    const all = 'texture' in it ? [it.texture] : [it.plate, ...textures(it.frame), ...it.groups.flatMap(g => g ? partsOf(g) : [])]
     // (A part with nothing in it can't be drawn into.)
     for (const t of new Set(all)) if (t.width === this.size && t.usage & usage.storage) this.pool.push(t); else t.destroy()
   }
@@ -139,11 +151,13 @@ export class IconRenderer {
 
   /** What the groups lie on: the background; a clear canvas in Clear and Tinted. */
   plate(doc: IconDocument, s: Steps): GPUTexture {
-    // (The canvas is a veil in Clear and Tinted Light; in Tinted Dark a gray, to be tinted, with a light from the top under it.)
-    const l = look.tintedDarkLight, some: [RGBA, RGBA] | undefined = doc.appearance === 'tinted-dark' ? [{ r: l, g: l, b: l, a: 1 }, { r: 0, g: 0, b: 0, a: 1 }] : isMono(doc.appearance) ? undefined : colors(doc.background)
+    // (The canvas is a veil in Clear and Tinted Light; in Tinted Dark a gray, to be tinted, with a light from the top under it. The look of
+    // iOS 26 has no veil: there it is always such a gray, for the plate's color (0) to white (1).)
+    const g = doc.generation, mono = isMono(doc.appearance), l = g === 26 && mono ? oldPlateLight(doc.appearance) : look.tintedDarkLight
+    const some: [RGBA, RGBA] | undefined = mono ? g === 26 || doc.appearance === 'tinted-dark' ? [{ r: l, g: l, b: l, a: 1 }, { r: 0, g: 0, b: 0, a: 1 }] : undefined : colors(doc.background, g)
     if (!some) return s.nothing
-    const t = s.texture()
-    s.run('ground', [], [t], [...premultiplied(some[0]), ...premultiplied(some[1]), look.backgroundInset * s.unit, (canvas - 2 * look.backgroundInset) * s.unit])
+    const t = s.texture(), [from, to] = mono ? [0, 1] : span(doc.background, g), high = canvas - 2 * look.backgroundInset
+    s.run('ground', [], [t], [...premultiplied(some[0]), ...premultiplied(some[1]), (look.backgroundInset + from * high) * s.unit, (to - from) * high * s.unit])
     return t
   }
 
@@ -158,9 +172,9 @@ export class IconRenderer {
   /** undefined: nothing to draw. */
   private parts(g: Group, doc: IconDocument, s: Steps): Parts | undefined {
     if (!g.visible || !(g.opacity > 0)) return
-    const mono = isMono(doc.appearance), layers: [Layer, Artwork][] = []
+    const mono = isMono(doc.appearance), old = doc.generation === 26, layers: [Layer, Artwork][] = []
     // (A layer at opacity 0 still bends and blurs what is behind it.)
-    for (const l of g.layers) if (l.visible && (l.opacity > 0 || l.glass)) { const a = this.artwork(l, g, mono, s); if (a) layers.push([l, a]) }
+    for (const l of g.layers) if (l.visible && (l.opacity > 0 || l.glass)) { const a = this.artwork(l, g, mono, s, doc.generation); if (a) layers.push([l, a]) }
     if (!layers.length) return
     let fills = s.nothing, pieces: { shape: GPUTexture; art: GPUTexture; opacity: number; ends: number[]; drawn: boolean }[] = []
     for (const [l, a] of layers) {
@@ -168,8 +182,8 @@ export class IconRenderer {
       fills = s.redraw(fills, (from, to) => s.run('addLayer', [a.art, from], [to], [l.opacity, l.blend, mono ? 1 : 0, !vector && l.fill.kind !== 'artwork' ? 1 : 0]))
       if (l.glass) pieces.push({ shape: a.shape, art: a.caster, opacity: l.opacity, ends: a.ends, drawn: vector })
     }
-    // Combined: all of the group's glass is one piece. (Of pictures alone the system takes the lowest.)
-    if (!g.individual && pieces.length > 1) {
+    // Combined: all of the group's glass is one piece. (Of pictures alone the system takes the lowest. In the look of iOS 26 it makes no difference.)
+    if (!g.individual && !old && pieces.length > 1) {
       const [first, ...others] = pieces.map(p => p.shape), some = g.layers.some(l => l.visible && l.glass && l.picture?.vector) ? others : []; let one = first!, caster = s.nothing
       for (const p of pieces) caster = s.redraw(caster, (from, to) => s.run('addLayer', [p.art, from], [to], [1, 0, 0, 0]))
       for (const shape of some) one = s.redraw(one, (from, to) => s.run('join', [shape, from], [to]))
@@ -178,23 +192,27 @@ export class IconRenderer {
 
     const glass: Glass[] = []; let deep = s.nothing, shadow = s.nothing
     for (const p of pieces) {
-      const made = this.piece(p.shape, p.ends, p.drawn, g, s)
-      if (g.shadow !== 'none') deep = s.redraw(deep, (from, to) => s.run('deepen', [made.field, p.shape, from], [to]))
+      const made = this.piece(p.shape, p.ends, p.drawn, g, s, old)
+      if (old ? g.translucency > 0 : g.shadow !== 'none') deep = s.redraw(deep, (from, to) => s.run('deepen', [made.field, p.shape, from], [to]))
       glass.push(made)
     }
     const colored = g.shadow === 'layerColor' && !mono
-    if (g.shadow !== 'none' && g.shadowOpacity > 0) for (const p of pieces) if (p.opacity > 0) {
+    if (old) {   // one shadow for all of it, glass or not, as clear as it is
+      if (g.shadow !== 'none' && g.shadowOpacity > 0) shadow = this.castOld(fills, colored, g.shadowOpacity, s)
+    } else if (g.shadow !== 'none' && g.shadowOpacity > 0) for (const p of pieces) if (p.opacity > 0) {
       const ring = this.cast(p.art, deep, colored, g.shadowOpacity * p.opacity, s)
       shadow = s.redraw(shadow, (from, to) => s.run('addShadow', [ring, from], [to]))
       s.drop(ring)
     }
-    s.drop(deep)
+    const edge = old && g.translucency > 0 && pieces.length > 0
+    if (!edge) s.drop(deep)
     for (const p of pieces) if (!glass.some(g => g.shape === p.art)) s.drop(p.art)
-    return { fills, shadow, glass, end: whole(g, layers.filter(([l]) => l.glass).map(([, a]) => a.extent), doc, s.unit) }
+    return { fills, shadow, glass, end: whole(g, layers.filter(([l]) => l.glass).map(([, a]) => a.extent), doc, s.unit), ...(edge ? { deep } : {}) }
   }
 
-  /** A piece of glass, from its shape. */
-  piece(shape: GPUTexture, ends: number[], drawn: boolean, g: Group, s: Steps): Glass {
+  /** A piece of glass, from its shape. (That of iOS 26, `isOld`, doesn't bend anything.) */
+  piece(shape: GPUTexture, ends: number[], drawn: boolean, g: Group, s: Steps, isOld = false): Glass {
+    if (isOld) return { shape, field: s.field(shape, ends, drawn, g.specular === 'off' ? old.clearEdge : old.glow) }
     const field = s.field(shape, ends, drawn, Math.max(look.shadowRing, edges(s.n).soft, 4 / s.unit, g.refraction !== 0 ? bendReach(g.depth) : 0))
     if (g.refraction === 0) return { shape, field }
     const ways = s.texture('rgba32float')
@@ -205,13 +223,21 @@ export class IconRenderer {
   cast(art: GPUTexture, deep: GPUTexture, colored: boolean, opacity: number, s: Steps): GPUTexture {
     const ring = s.texture()
     s.run('ring', [art, deep], [ring], [s.unit, (colored ? look.colorShadow : look.neutralShadow) * opacity, colored ? 1 : 0, look.colorShadowBrightness, look.shadowRing])
-    return s.blur(ring, look.shadowSigma * s.unit, look.blurReach, Math.max(look.shadowOffset * s.unit - look.shadowLift, 0))
+    return s.blur(ring, look.shadowSigma * s.unit, look.blurReach, { down: Math.max(look.shadowOffset * s.unit - look.shadowLift, 0) })
   }
 
-  artwork(l: Layer, g: Group, mono: boolean, s: Steps): Artwork | undefined {
+  /** That of iOS 26: of all that a group's fills cover, to the lower right. `before`: only what they cast more than these. */
+  castOld(art: GPUTexture, colored: boolean, opacity: number, s: Steps, before?: GPUTexture): GPUTexture {
+    const cast = (from: GPUTexture) => { const to = s.texture(); s.run('castOld', [from], [to], [s.unit, (colored ? old.colorShadow : old.neutralShadow) * opacity, colored ? 1 : 0, 1, 0]); return to }, off = old.shadowOffset * s.unit
+    let all = cast(art)
+    if (before) { const less = cast(before); all = s.redraw(all, (from, to) => s.run('moreOld', [from, less], [to])); s.drop(less) }
+    return s.blur(all, old.shadowSigma * s.unit, old.shadowReach, { down: off, right: off })
+  }
+
+  artwork(l: Layer, g: Group, mono: boolean, s: Steps, generation: Generation): Artwork | undefined {
     const p = l.picture
     if (!p) return
-    const { n, unit } = s, frame = frameOf(p, l, g), extent = extentOf(p, frame), page = scaled(frame, unit), some = colors(l.fill)
+    const { n, unit } = s, frame = frameOf(p, l, g), extent = extentOf(p, frame), page = scaled(frame, unit), some = colors(l.fill, generation)
     const beyond = [-page.y, page.x + page.width - n, page.y + page.height - n, -page.x]
     // Whether the glass ends at the canvas's top, right, bottom and left, and how many pixels beyond it; -1: it goes on there. (An SVG's page counts
     // as an edge in icons under 256 px, half a pixel out where it ends with the canvas, up to a third of a pixel beyond. A bitmap's doesn't.)
@@ -223,11 +249,11 @@ export class IconRenderer {
       s.run('dress', [from], [to], [...frame, ...extent, ...(paint ? [...premultiplied(paint.a), ...premultiplied(paint.b), ...paint.line] : Array<number>(12).fill(0)), paint ? 1 : 0])
       return to
     }
-    // (To a layer with a fill of its own an SVG is only a shape: its opacities don't count.)
+    // (To a layer with a fill of its own an SVG is only a shape: its opacities don't count. In the look of iOS 26 one becomes gray only once it is drawn.)
     const draw = (reading: 'own' | 'gray' | 'shape') => { const c = Raster.empty(n); p.vector!.draw(c, page, reading); return s.upload(c) }
-    const from = p.vector ? draw(some ? 'shape' : mono ? 'gray' : 'own') : this.place(p.bitmap!, page, s, p.wide)
+    const from = p.vector ? draw(some ? 'shape' : mono && generation !== 26 ? 'gray' : 'own') : this.place(p.bitmap!, page, s, p.wide)
     if (some) {
-      const [a, b] = mono ? [gray(some[0]), gray(some[1])] : some, axis = l.fill.kind === 'gradient' ? l.fill : { start: { x: 0.5, y: 0 }, stop: { x: 0.5, y: 1 } }
+      const [a, b] = mono ? [gray(some[0]), gray(some[1])] : some, [top, bottom] = span(l.fill, generation), axis = l.fill.kind === 'gradient' ? l.fill : { start: { x: 0.5, y: top }, stop: { x: 0.5, y: bottom } }
       const point = (q: Point) => [(extent.x + q.x * extent.width) * unit, (extent.y + q.y * extent.height) * unit], line = [...point(axis.start), ...point(axis.stop)], within = p.vector ? inExtent : everywhere
       const art = dress(from, inFrame, within, { a, b, line }), whole = Math.min(a.a, b.a) < 1 ? dress(from, inFrame, within, { a: { ...a, a: 1 }, b: { ...b, a: 1 }, line }) : art
       return { art, shape: whole, caster: whole, extent, ends }
@@ -255,21 +281,21 @@ export class IconRenderer {
 
   /** From parts at hand (`kept`) or made on the way, one group's at a time. */
   private draw(doc: IconDocument, kept: Prepared | undefined, n: number, options: Options): Drawn {
-    const s = new Steps(this, n), a = doc.appearance, mono = isMono(a), unit = s.unit, light = options.light ?? 0, tint = options.tint ?? ownTint, behind = options.behind ?? 'plate', toward = [Math.sin(light), -Math.cos(light)]
+    const s = new Steps(this, n), a = doc.appearance, mono = isMono(a), isOld = doc.generation === 26, scale = Math.max(kept?.scale ?? options.scale ?? 1, 0.01), points = n / scale, unit = s.unit, light = options.light ?? restLight(doc.generation, doc.matching), tint = options.tint ?? ownTint, behind = options.behind ?? 'plate', toward = [Math.sin(light), -Math.cos(light)]
     const under = kept?.plate ?? this.plate(doc, s); let picture = under, dark = s.nothing   // (dark: how much of it is from dark edges; Clear keeps that in the picture)
     doc.groups.forEach((g, i) => {
       const p = kept ? kept.groups[i] : this.parts(g, doc, s)
       if (!p) return
       let marks = s.nothing, seen = picture, soft: GPUTexture | undefined
-      const shine = lightOf(g, doc, n, toward)
+      const shine = isOld ? lightOld(g, doc, unit, points, toward) : lightOf(g, doc, n, toward)
       for (const piece of p.glass) {
-        if (shine) marks = s.redraw(marks, (from, to) => s.run('addGlass', [piece.shape, piece.field, from], [to], shine))
-        if (!(g.blur > 0) && g.refraction === 0) continue
+        if (shine) marks = s.redraw(marks, (from, to) => s.run(isOld ? 'addGlassOld' : 'addGlass', [piece.shape, piece.field, from], [to], shine))
+        if (!(g.blur > 0) && !piece.ways) continue
         if (!soft || piece.ways) {
           if (soft) s.drop(soft)
           let next = picture
           if (piece.ways) { next = s.texture(); s.run('look', [picture, piece.ways], [next], [look.bend * g.refraction * unit, bendReach(g.depth) * unit, g.blur > 0 ? look.blurInset * unit : 0]) }
-          if (g.blur > 0) next = s.blur(next, look.blur * g.blur * unit, look.blurReach, 0, piece.ways ? undefined : under, next === picture)
+          if (g.blur > 0) next = s.blur(next, look.blur * g.blur * unit, look.blurReach, { keeping: next === picture, ...(piece.ways ? {} : { over: under }) })
           soft = next
         }
         const below = seen, over = soft, next = s.texture()
@@ -277,24 +303,39 @@ export class IconRenderer {
         if (below !== picture) s.drop(below)
         seen = next
       }
-      const next = s.texture(), darker = s.texture('r32float')
-      s.run('addGroup', [seen, p.fills, marks, p.shadow, dark], [next, darker], p.end.values, p.end.fade)
-      for (const t of [picture, seen, marks, dark, p.fills, p.shadow, ...(soft ? [soft] : []), ...p.glass.flatMap(textures)]) if (t !== under) s.drop(t)
+      const next = s.texture(), darker = isOld ? s.nothing : s.texture('r32float')
+      if (isOld) s.run('addGroupOld', [seen, p.fills, marks, p.shadow, p.deep ?? s.nothing], [next], p.end.values, p.end.fade)
+      else s.run('addGroup', [seen, p.fills, marks, p.shadow, dark], [next, darker], p.end.values, p.end.fade)
+      for (const t of [picture, seen, marks, dark, ...(soft ? [soft] : []), ...partsOf(p)]) if (t !== under) s.drop(t)
       picture = next; dark = darker
     })
 
     const { shape, field } = kept?.frame ?? this.frame(doc, s), done = s.texture()
     // On a plate of one color everything is laid over each other in sRGB. (Tinted Dark's tint has Display P3's numbers all the same.)
-    if (!mono) s.run('finish', [picture, shape, field], [done], [...toward, unit, edges(n).line])
-    else {
-      const on = plateOf(a, tint), r = rimOf(a, n); let glass: GPUTexture | undefined
-      if (typeof behind === 'object') {
-        const t = toP3(tint)
-        let soft = s.blur(this.place(behind, { x: 0, y: 0, width: n, height: n }, s), look.paneBlur * n, 3)
-        soft = s.redraw(soft, (from, to) => s.run('pane', [from, shape, field], [to], [t.r, t.g, t.b, look.paneBend * n, look.paneReach * n, a === 'tinted-light' ? 2 : a === 'clear-light' ? 0 : 1, a === 'tinted-light' ? tint.a : 0]))
-        glass = s.blur(soft, look.paneSoftness, 3)
-        if (a === 'tinted-dark') { const [x, y, z] = on.tint as [number, number, number], k = toP3({ r: x, g: y, b: z, a: 1 }); on.tint = [k.r, k.g, k.b] }   // the picture is in Display P3 here, and so is its tint
+    // What lies behind Clear and Tinted, through Icon Composer's glass in the look of iOS 26 and that of iOS 27.
+    const pane = (picture: ImageBitmap) => {
+      const t = toP3(tint); let soft = s.blur(this.place(picture, { x: 0, y: 0, width: n, height: n }, s), look.paneBlur * n, 3)
+      soft = s.redraw(soft, (from, to) => s.run('pane', [from, shape, field], [to], [t.r, t.g, t.b, look.paneBend * n, look.paneReach * n, a === 'tinted-light' ? 2 : a === 'clear-light' ? 0 : 1, a === 'tinted-light' ? tint.a : 0]))
+      return s.blur(soft, look.paneSoftness, 3)
+    }
+    // (The picture is in Display P3 there, and so is its tint.)
+    const inP3 = ([r, g, b]: number[]) => { const k = toP3({ r: r!, g: g!, b: b!, a: 1 }); return [k.r, k.g, k.b] }
+    if (isOld) {
+      const rim = [...toward, unit], on = mono ? plateOf(a, tint) : { plate: [0, 0, 0], tint: [1, 1, 1] }, dark = a === 'tinted-dark', home = doc.matching === 'home-screen'; let glass: GPUTexture | undefined
+      if (mono && typeof behind === 'object') {
+        if (home) {   // (all in sRGB, though the artwork's tint has the numbers it has in Display P3, as there)
+          const k = scale * Math.max(1, points / old.largest), soft = s.blur(this.place(behind, { x: 0, y: 0, width: n, height: n }, s), old.paneBlur * k, 3, { narrow: { share: old.paneSharp, sigma: old.paneCore * k } })
+          glass = s.redraw(soft, (from, to) => s.run('paneOld', [from, shape, field], [to], [...oldPaneTint(tint), old.paneBend * k, old.paneReach * k, old.paneCorner * look.cornerRadius * unit, a === 'clear-light' ? 0 : a === 'clear-dark' ? 1 : a === 'tinted-light' ? 2 : 3]))
+        } else { glass = pane(behind); if (dark) on.tint = inP3(on.tint) }
       }
+      const values = [...rim, glass ? home ? 2 : 1 : 0, ...oldRim(a, points), ...on.plate, dark ? 1 : 0, ...on.tint]
+      if (!mono) s.run('finishOld', [picture, shape, field], [done], values)
+      else if (behind === 'nothing') s.run('finishBareOld', [picture, shape], [done], values)
+      else s.run('finishMonoOld', [picture, shape, field, glass ?? s.nothing], [done], values)
+    } else if (!mono) s.run('finish', [picture, shape, field], [done], [...toward, unit, edges(n).line])
+    else {
+      const on = plateOf(a, tint), r = rimOf(a, n), glass = typeof behind === 'object' ? pane(behind) : undefined
+      if (glass && a === 'tinted-dark') on.tint = inP3(on.tint)
       const values = [...on.plate, unit, ...on.tint, a === 'tinted-dark' ? 1 : 0, ...toward, glass ? 1 : 0, r.sharp, r.soft, r.dark, r.darkReach]
       if (behind === 'nothing') s.run('finishBare', [picture, shape], [done], values); else s.run('finishMono', [picture, shape, field, glass ?? s.nothing], [done], values)
     }
@@ -304,9 +345,10 @@ export class IconRenderer {
 }
 
 export const textures = (g: Glass) => g.ways ? [g.shape, g.field, g.ways] : [g.shape, g.field]
+const partsOf = (g: Parts) => [g.fills, g.shadow, ...(g.deep ? [g.deep] : []), ...g.glass.flatMap(textures)]
 const premultiplied = (c: RGBA) => [c.r * c.a, c.g * c.a, c.b * c.a, c.a]
 const scaled = (r: Rect, k: number): Rect => ({ x: r.x * k, y: r.y * k, width: r.width * k, height: r.height * k })
-const darkest = (f: Fill, pick: (...v: number[]) => number) => { const c = colors(f); return c && pick(lightness(c[0]), lightness(c[1])) }
+const darkest = ({ background: f, generation }: IconDocument, pick: (...v: number[]) => number) => { const c = colors(f, generation); return c && pick(lightness(c[0]), lightness(c[1])) }
 
 /** Where a layer's file lies on the canvas, and the part of that its glass takes. */
 export function frameOf(p: Picture, l: Layer, g: Group): Rect {
@@ -320,19 +362,26 @@ export function extentOf(p: Picture, f: Rect): Rect {
 
 /** How a group is laid on the picture below, and how much it lets through from its glass's top to its bottom. `glass`: the extents of its glass. */
 export function whole(g: Group, glass: Rect[], doc: IconDocument, unit: number): Whole {
-  const mono = isMono(doc.appearance), colored = g.shadow === 'layerColor' && !mono, veil = mono && doc.appearance !== 'tinted-dark'
+  const mono = isMono(doc.appearance), isOld = doc.generation === 26, colored = g.shadow === 'layerColor' && !mono, veil = mono && !isOld && doc.appearance !== 'tinted-dark'
   const top = Math.max(Math.min(...glass.map(r => r.y)), 0), bottom = Math.min(Math.max(...glass.map(r => r.y + r.height)), canvas), left = Math.min(...glass.map(r => r.x)), right = Math.max(...glass.map(r => r.x + r.width))
-  const any = glass.length > 0 && bottom >= top && right >= 0 && left <= canvas, over = g.blend ? 0 : (colored ? look.colorOver : look.neutralOver) * Math.min(g.translucency / look.overFull, 1)
-  const multiplies = (darkest(doc.background, Math.min) ?? 1) > look.darkGround
-  return { values: [g.opacity, g.blend, any ? top * unit : 0, any ? Math.max(bottom - top, 1) * unit : 1, over, veil ? look.veil : 0, multiplies ? 1 : 0], fade: fade(any ? g.translucency : 0), veil }
+  const any = glass.length > 0 && bottom >= top && right >= 0 && left <= canvas, over = g.blend || isOld ? 0 : (colored ? look.colorOver : look.neutralOver) * Math.min(g.translucency / look.overFull, 1)
+  const multiplies = (darkest(doc, Math.min) ?? 1) > look.darkGround
+  return { values: [g.opacity, g.blend, any ? top * unit : 0, any ? Math.max(bottom - top, 1) * unit : 1, over, veil ? look.veil : 0, multiplies ? 1 : 0], fade: isOld ? [any ? g.translucency : 0, old.clearEdge * unit] : fade(any ? g.translucency : 0), veil }
 }
 
 /** The light on a group's glass. undefined: it has none. */
 export function lightOf(g: Group, doc: IconDocument, n: number, toward: number[]): number[] | undefined {
   if (g.specular === 'off') return
   // Automatic highlights are Inside (with dark edges) on a background that has a color as light as white.
-  const unit = n / canvas, e = edges(n), pale = !isMono(doc.appearance) && (darkest(doc.background, Math.max) ?? 0) >= 0.99
+  const unit = n / canvas, e = edges(n), pale = !isMono(doc.appearance) && (darkest(doc, Math.max) ?? 0) >= 0.99
   return [...toward, unit, g.specular === 'inside' || g.specular === 'automatic' && pale ? 1 : 0, Math.max(e.sharp, 1 / unit), Math.max(e.soft, 4 / unit), e.bright, e.dark, e.band, e.spread]
+}
+
+/** The same in the look of iOS 26, which has one kind of highlight. It is another on a pale background. */
+export function lightOld(g: Group, doc: IconDocument, unit: number, points: number, toward: number[]): number[] | undefined {
+  if (g.specular === 'off') return
+  const e = oldEdges(points), pale = !isMono(doc.appearance) && (darkest(doc, Math.max) ?? 0) >= old.paleGround
+  return [...toward, unit, ...(pale ? e.onPale : e.band)]
 }
 
 /** The icon's outline, `n` a side: a rounded rectangle whose curves start out flat, as SwiftUI's `.continuous` has them. */
@@ -350,8 +399,12 @@ function outline(n: number, r: number): Path {
   return p
 }
 
-/** A Gaussian (sigma in pixels) cut at `reach` sigmas, its middle `off` pixels before the pixel. */
-export function bell(sigma: number, reach: number, off = 0): number[] {
+/** A Gaussian (sigma in pixels) cut at `reach` sigmas, its middle `off` pixels before the pixel. `narrow`: with a share of a narrower one in it. */
+export function bell(sigma: number, reach: number, off = 0, narrow?: { share: number; sigma: number }): number[] {
+  if (narrow) {
+    const wide = bell(sigma, reach, off), r = (wide.length - 1) / 2, w = wide.map((_, i) => Math.exp(-0.5 * ((i - r + off) / Math.max(narrow.sigma, 0.01)) ** 2)), sum = w.reduce((a, b) => a + b, 0)
+    return wide.map((v, i) => v + narrow.share * (w[i]! / sum - v))
+  }
   const r = Math.max(Math.ceil(sigma * reach), 1), w = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-0.5 * ((i - r + off) / Math.max(sigma, 0.01)) ** 2)), sum = w.reduce((a, b) => a + b, 0)
   return w.map(v => v / sum)
 }
@@ -423,10 +476,10 @@ export class Steps {
 
   /** `over`: so many pixels at least, if not all. */
   run(name: string, from: GPUTexture[], to: GPUTexture[], values: number[] = [], list: number[] = [], over: [number, number] = [this.n, this.n]) {
-    const p = this.r.pipelines.get(name)!, entries: GPUBindGroupEntry[] = [...from.map((t, binding) => ({ binding, resource: t.createView() })), ...to.map((t, i) => ({ binding: 8 + i, resource: t.createView({ mipLevelCount: 1 }) }))]
+    const p = this.r.kernel(name), entries: GPUBindGroupEntry[] = [...from.map((t, binding) => ({ binding, resource: t.createView() })), ...to.map((t, i) => ({ binding: 8 + i, resource: t.createView({ mipLevelCount: 1 }) }))]
     if (values.length) entries.push({ binding: 12, resource: this.values.write(values, 4) })
     if (list.length) entries.push({ binding: 10, resource: this.values.write(list) })
-    if (name === 'look' || name === 'pane') entries.push({ binding: 11, resource: this.r.sampler })
+    if (name === 'look' || name === 'pane' || name === 'paneOld') entries.push({ binding: 11, resource: this.r.sampler })
     this.pass.setPipeline(p)
     this.pass.setBindGroup(0, this.r.device.createBindGroup({ layout: p.getBindGroupLayout(0), entries }))
     this.pass.dispatchWorkgroups(Math.ceil(over[0] / 8), Math.ceil(over[1] / 8))
@@ -442,10 +495,13 @@ export class Steps {
   /** A new version of `t`: `draw` gets the old one and where to draw. */
   redraw(t: GPUTexture, draw: (from: GPUTexture, to: GPUTexture) => void): GPUTexture { const next = this.texture(); draw(t, next); this.drop(t); return next }
 
-  /** By a bell of this `sigma`, which ends at `reach` sigmas; `down`: and moves it down by so many pixels. */
-  blur(t: GPUTexture, sigma: number, reach: number, down = 0, over?: GPUTexture, keeping = false): GPUTexture {
-    const across = this.texture(), done = this.texture(), whole = Math.floor(down), one = bell(sigma, reach), two = bell(sigma, reach, down - whole), r = (one.length - 1) / 2
-    this.run('blur', [t, over ?? this.nothing], [across], [1, 0, r, 0, over ? 1 : 0], one)
+  /**
+   * By a bell of this `sigma`, which ends at `reach` sigmas; `down`, `right`: and moves it by so many pixels; `narrow`: with a share of a narrower
+   * bell in it; `over`: beyond the canvas lies that, not nothing; `keeping`: `t` is still needed.
+   */
+  blur(t: GPUTexture, sigma: number, reach: number, { down = 0, right = 0, narrow, over, keeping = false }: { down?: number; right?: number; narrow?: { share: number; sigma: number }; over?: GPUTexture; keeping?: boolean } = {}): GPUTexture {
+    const across = this.texture(), done = this.texture(), aside = Math.floor(right), whole = Math.floor(down), one = bell(sigma, reach, right - aside, narrow), two = bell(sigma, reach, down - whole, narrow), r = (one.length - 1) / 2
+    this.run('blur', [t, over ?? this.nothing], [across], [1, 0, r, aside, over ? 1 : 0], one)
     this.run('blur', [across, over ?? this.nothing], [done], [0, 1, r, whole, over ? 1 : 0], two)
     this.drop(across)
     if (!keeping) this.drop(t)

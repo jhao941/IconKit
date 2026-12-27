@@ -1,5 +1,5 @@
 // The demo's page: one large icon to move over a background or to take apart, with its six appearances and other icons as small ones.
-import { IconFile, IconRenderer, IconStack, between, camera, flat, isMono, read, rgba } from './iconkit/index.js'
+import { IconFile, IconRenderer, IconStack, between, camera, flat, isMono, read, restLight, rgba } from './iconkit/index.js'
 import { walls } from './walls.js'
 
 const $ = id => document.getElementById(id), clamp = (v, least, most) => Math.min(Math.max(v, least), Math.max(least, most))
@@ -7,7 +7,7 @@ const looks = [['default', 'Default'], ['dark', 'Dark'], ['clear-light', 'Clear 
 const icons = ['IconKit', 'Vitro', 'Glidex', 'TwimShelf', 'Prism'].map(name => ({ name, at: `icons/${name}.icon` }))
 const stage = $('stage'), wall = $('wall'), scale = () => Math.min(devicePixelRatio || 1, 3)
 
-let renderer, now = icons[0], look = 'default', picture
+let renderer, now = icons[0], look = 'default', generation = 27, glass = 'home-screen', picture
 let center = { x: 0.5, y: 0.5 }                                   // of the icon, in shares of the free part of the window
 let busy = false, wanted = false, moving = false, settled, kept   // `kept`: the parts of an icon that is moving
 
@@ -18,8 +18,11 @@ function say(text, stay = false) { $('said').textContent = text; clearTimeout(qu
 const hinted = new Set(), hint = text => { if (!hinted.has(text)) { hinted.add(text); say(text) } }   // (each once)
 
 const fileOf = icon => icon.file ??= IconFile.at(icon.at)
+/** Whether the icon lies on glass that isn't the same on the Home Screen and in Icon Composer. */
+const twoGlasses = () => generation === 26 && isMono(look)
+const matching = () => twoGlasses() ? glass : 'home-screen'
 /** An icon in one appearance, read once. */
-const documentOf = (icon, look) => (icon.documents ??= {})[look] ??= fileOf(icon).then(f => read(f, look))
+function documentOf(icon, look) { const all = { generation, matching: matching() }; return (icon.documents ??= {})[[look, ...Object.values(all)]] ??= fileOf(icon).then(f => read(f, look, all)) }
 
 // ---- Where things are
 
@@ -33,7 +36,8 @@ function place(f = free()) {
   const k = scale(), pixels = Math.max(Math.round(Math.min(Number($('size').value), f.width - 24, f.room - 20) * k), 16), size = pixels / k, whole = v => Math.round(v * k) / k
   return { pixels, size, x: whole(clamp(center.x * f.width - size / 2, 0, f.width - size)), y: whole(clamp(f.top + center.y * f.room - size / 2, 0, f.top + f.room - size)) }
 }
-let angle = 0   // where the light comes from, in degrees clockwise from the top
+let light   // where the visitor has the light come from, in degrees clockwise from the top; until then it is where the look has it
+const angle = () => light ?? (Math.round(restLight(generation, matching()) * 180 / Math.PI) + 360) % 360
 let sized = false   // by the visitor
 /** A size that suits the window. */
 function fit() { const f = free(); if (!sized) $('size').value = clamp(Math.min(f.width * 0.72, f.room * 0.74), 120, 380) }
@@ -54,7 +58,7 @@ async function paint() {
     while (wanted) {
       wanted = false
       const document = await documentOf(now, look), hex = $('tint').value, [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
-      const options = { light: angle * Math.PI / 180, tint: rgba(r, g, b, Number($('strength').value) / 100) }
+      const options = { light: angle() * Math.PI / 180, scale: scale(), tint: rgba(r, g, b, Number($('strength').value) / 100) }
       if (apart) await paintApart(document, options); else await paintFlat(document, options)
       if (!moving && !moved) for (const s of due) { if (wanted) break; due.delete(s); await paintSmall(s, options) }
       await new Promise(requestAnimationFrame)
@@ -66,7 +70,7 @@ async function paintFlat(document, options) {
   const { pixels, size, x, y } = place(), k = scale(), canvas = $('icon')
   const behind = isMono(document.appearance) ? await createImageBitmap(wall, Math.round(x * k), Math.round(y * k), pixels, pixels) : undefined
   if (kept && !(moving && kept.document === document && kept.pixels === pixels)) { renderer.release(kept.parts); kept = undefined }
-  if (moving) kept ??= { document, pixels, parts: renderer.prepare(document, pixels) }   // (one that moves is drawn from parts; else it is drawn at once)
+  if (moving) kept ??= { document, pixels, parts: renderer.prepare(document, pixels, k) }   // (one that moves is drawn from parts; else it is drawn at once)
   const all = { ...options, ...(behind && { behind }) }, d = kept ? renderer.renderPrepared(kept.parts, all) : renderer.render(document, pixels, all)
   if (canvas.width !== pixels) { canvas.width = canvas.height = pixels; canvas.style.width = canvas.style.height = px(size) }
   canvas.style.left = px(x); canvas.style.top = px(y)
@@ -160,10 +164,17 @@ function dress() {
   for (const e of document.querySelectorAll('.in3d')) e.hidden = !in3d
   for (const e of document.querySelectorAll('.in2d')) e.hidden = in3d
   for (const e of document.querySelectorAll('.tinted')) e.hidden = !look.startsWith('tinted')
+  $('glass').hidden = in3d || !twoGlasses()
   $('strength-said').textContent = `${$('strength').value}%`; $('open-said').textContent = `${$('open').value}%`
   for (const e of document.querySelectorAll('input[type=range]')) e.style.setProperty('--part', (e.value - e.min) / (e.max - e.min))
-  $('dial').style.setProperty('--turn', `${angle}deg`); $('dial').setAttribute('aria-valuenow', angle); $('dial').setAttribute('aria-valuetext', `${angle} degrees`)
-  if (document.activeElement !== $('angle')) $('angle').value = `${angle}°`
+  $('dial').style.setProperty('--turn', `${angle()}deg`); $('dial').setAttribute('aria-valuenow', angle()); $('dial').setAttribute('aria-valuetext', `${angle()} degrees`)
+  if (document.activeElement !== $('angle')) $('angle').value = `${angle()}°`
+}
+/** Changes something of what decides how icons are drawn: with it, the light and the glass of the small ones may change too. */
+function choose(change) {
+  const all = () => `${generation} ${matching()} ${angle()}`, before = all()
+  change(); if (all() !== before) again(() => true)
+  dress(); paint()
 }
 const again = which => { for (const s of small) if (which(s)) due.add(s) }
 /** While something is dragged, the small ones wait. */
@@ -211,7 +222,9 @@ async function takePicture(file) {
 
 function listen() {
   $('icons').addEventListener('change', e => { now = icons[Number(e.target.value)]; again(s => s.kind === 'look'); dress(); paint() })
-  $('looks').addEventListener('change', e => { look = e.target.value; dress(); paint(); if (isMono(look) && !apart) hint('Drag the icon to move it over the background') })
+  $('looks').addEventListener('change', e => { choose(() => { look = e.target.value }); if (isMono(look) && !apart) hint('Drag the icon to move it over the background') })
+  $('generation').addEventListener('change', e => choose(() => { generation = Number(e.target.value) }))
+  $('glass').addEventListener('change', e => choose(() => { glass = e.target.value }))
   listenToLight()
   for (const id of ['tint', 'strength']) $(id).addEventListener('input', () => { again(s => s.look?.startsWith('tinted')); dress(); move() })
   for (const id of ['size', 'open', 'rims', 'through']) $(id).addEventListener('input', () => { dress(); paint() })
@@ -254,6 +267,11 @@ function listen() {
   new ResizeObserver(() => { fit(); dress(); drawWall(); paint() }).observe(stage)
   new ResizeObserver(() => moving ? move() : paint()).observe($('panel'))
 }
+/** In a narrow window, the look stands beside the title: the controls have no room for it. */
+function arrange() {
+  const narrow = matchMedia('(max-width: 700px)'), put = () => narrow.matches ? document.querySelector('header a').before($('generation')) : $('modes').prepend($('generation'))
+  narrow.addEventListener('change', put); put()
+}
 /** Tells whether a press is the second one of a double-click or a double tap. */
 function twice() {
   let last
@@ -262,25 +280,25 @@ function twice() {
 /** The dial and the field beside it. */
 function listenToLight() {
   const dial = $('dial'), field = $('angle'), second = twice(); let held = false
-  const set = degrees => { angle = ((Math.round(degrees) % 360) + 360) % 360; again(() => true); dress(); move() }
+  const set = degrees => { light = degrees === undefined ? undefined : ((Math.round(degrees) % 360) + 360) % 360; again(() => true); dress(); move() }   // (undefined: as the look has it)
   const point = e => { const b = dial.getBoundingClientRect(), x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2, a = Math.atan2(x, -y) * 180 / Math.PI; if (Math.hypot(x, y) > 3) set(e.shiftKey ? Math.round(a / 15) * 15 : a) }
-  dial.addEventListener('pointerdown', e => { if (e.button) return; if (second(e)) { held = false; set(0); return } held = true; dial.setPointerCapture(e.pointerId); point(e) })
+  dial.addEventListener('pointerdown', e => { if (e.button) return; if (second(e)) { held = false; set(); return } held = true; dial.setPointerCapture(e.pointerId); point(e) })
   dial.addEventListener('pointermove', e => { if (held) point(e) })
   for (const end of ['pointerup', 'pointercancel']) dial.addEventListener(end, () => { held = false })
   dial.addEventListener('keydown', e => {
     const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 15, PageDown: -15 }[e.key]
-    if (by) { e.preventDefault(); set(angle + by * (e.shiftKey && Math.abs(by) === 1 ? 15 : 1)) } else if (e.key === 'Home') { e.preventDefault(); set(0) }
+    if (by) { e.preventDefault(); set(angle() + by * (e.shiftKey && Math.abs(by) === 1 ? 15 : 1)) } else if (e.key === 'Home') { e.preventDefault(); set() }
   })
   // What isn't a number is left out, and the field shows the angle again. (º, which is easy to type instead of °, becomes an o.)
-  const enter = () => { const typed = field.value.normalize('NFKC').replace(',', '.').match(/^\s*([-+]?\d+(\.\d+)?)\s*[°o]?\s*$/); if (typed && Number(typed[1]) !== angle) set(Number(typed[1])) }
-  field.addEventListener('focus', () => { field.value = angle; field.select() })
-  field.addEventListener('blur', () => { enter(); field.value = `${angle}°` })
+  const enter = () => { const typed = field.value.normalize('NFKC').replace(',', '.').match(/^\s*([-+]?\d+(\.\d+)?)\s*[°o]?\s*$/); if (typed && Number(typed[1]) !== angle()) set(Number(typed[1])) }
+  field.addEventListener('focus', () => { field.value = angle(); field.select() })
+  field.addEventListener('blur', () => { enter(); field.value = `${angle()}°` })
   field.addEventListener('keydown', e => {
     const by = { ArrowUp: 1, ArrowDown: -1 }[e.key]
     if (e.isComposing) return
     if (e.key === 'Enter') field.blur()
-    else if (e.key === 'Escape') { field.value = angle; field.blur() }
-    else if (by) { e.preventDefault(); enter(); set(angle + by * (e.shiftKey ? 15 : 1)); field.value = angle; field.select() }
+    else if (e.key === 'Escape') { field.value = angle(); field.blur() }
+    else if (by) { e.preventDefault(); enter(); set(angle() + by * (e.shiftKey ? 15 : 1)); field.value = angle(); field.select() }
   })
 }
 /** What is dropped on the page: an icon, or a picture for the background. */
@@ -303,7 +321,7 @@ try {
   $('hdr').checked = matchMedia('(dynamic-range: high)').matches; $('bright').hidden = !$('hdr').checked
   for (const id of ['icon', 'space']) configure(large[id] = $(id).getContext('webgpu'), $('hdr').checked)
   $('panel').hidden = false
-  fit()
+  arrange(); fit()
   listIcons(); listLooks(); dress(); listen(); listenToDrops(); paint()
   const own = new URLSearchParams(location.search).get('icon'); if (own) take(IconFile.at(own), own.split('/').filter(Boolean).at(-1) ?? own)
 } catch (e) {

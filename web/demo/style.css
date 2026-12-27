@@ -36,13 +36,14 @@ svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: 
 #still { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(720px, 100% - 48px); height: auto }
 
 /* What floats over it */
-#panel, header a, #said { background: var(--panel); -webkit-backdrop-filter: blur(30px) saturate(1.8); backdrop-filter: blur(30px) saturate(1.8); box-shadow: 0 8px 32px #0000002e, 0 0 0 .5px var(--line) }
+#panel, header a, header .segments, #said { background: var(--panel); -webkit-backdrop-filter: blur(30px) saturate(1.8); backdrop-filter: blur(30px) saturate(1.8); box-shadow: 0 8px 32px #0000002e, 0 0 0 .5px var(--line) }
 
 header { position: fixed; top: max(16px, env(safe-area-inset-top)); left: max(20px, env(safe-area-inset-left)); right: max(20px, env(safe-area-inset-right)); display: flex; align-items: center; justify-content: space-between; color: #fff; text-shadow: 0 1px 6px #0006; pointer-events: none }
 .bright header { color: #1d1d1f; text-shadow: 0 0 3px #fffc, 0 0 10px #fffa }
 body:has(.apart) header { color: #fff; text-shadow: none }
 h1 { font-size: 22px; font-weight: 700; letter-spacing: -.01em }
 header a { display: flex; align-items: center; height: var(--control); padding: 0 14px; border-radius: 99px; color: var(--ink); font-weight: 500; text-decoration: none; text-shadow: none; pointer-events: auto }
+header .segments { margin-left: auto; color: var(--ink); text-shadow: none; pointer-events: auto }
 header a:hover { background: var(--solid) }
 
 #said { position: fixed; left: 50%; top: max(16px, env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: min(440px, 100% - 260px); padding: 9px 16px; border-radius: calc(var(--round) * 16px); text-align: center; overflow-wrap: anywhere; text-wrap: balance; pointer-events: none }
@@ -75,10 +76,13 @@ header a:hover { background: var(--solid) }
 #angle:focus { outline: none }
 .capsule:has(#angle:focus) { outline: 3px solid color-mix(in srgb, var(--accent) 65%, transparent) }
 
+#modes { display: flex; gap: 10px }
 .segments { position: relative; display: grid; grid-template-columns: 1fr 1fr; height: var(--control); padding: 2px; border-radius: 99px; background: var(--well) }
 .segments::before { content: ""; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 99px; background: var(--raised); box-shadow: 0 1px 4px #0000002b; transition: translate .25s cubic-bezier(.3, .8, .3, 1) }
 .segments:has(label:last-child :checked)::before { translate: 100% 0 }
-.segments label { position: relative; display: grid; place-items: center; min-width: 52px; border-radius: 99px; font-weight: 500; cursor: pointer }
+.segments label { position: relative; display: grid; place-items: center; min-width: 52px; border-radius: 99px; font-weight: 500; white-space: nowrap; cursor: pointer }
+#generation label { min-width: 64px }
+#glass label { padding: 0 12px }
 
 #more { justify-self: end }
 #more, .choices button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: var(--control); padding: 0 14px; border: 0; border-radius: 99px; background: var(--well); font-weight: 500; white-space: nowrap; cursor: pointer }
@@ -95,6 +99,7 @@ header a:hover { background: var(--solid) }
 #extra { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 32px; margin-top: 12px; padding: 6px 6px 0; border-top: 1px solid var(--line); max-height: 40vh; overflow-y: auto }
 .row { display: flex; align-items: center; gap: 10px; min-height: calc(var(--control) + 6px); min-width: 0 }
 .row .name { flex: none; min-width: 88px; margin-right: auto }
+#glass-name { min-width: 0 }
 .row output { flex: none; min-width: 46px; text-align: right; color: var(--quiet); font-variant-numeric: tabular-nums }
 
 input[type=range] { --at: calc(var(--knob-w) / 2 + (100% - var(--knob-w)) * var(--part, 0)); appearance: none; -webkit-appearance: none; flex: 1; width: 0; min-width: 60px; height: calc(var(--knob-h) + 8px); margin: 0; border-radius: 99px; background: none; cursor: pointer }
@@ -140,7 +145,8 @@ dialog p + p { margin-top: 6px }
 }
 @media (max-width: 900px) { #looks span { width: min-content } }
 @media (max-width: 700px) {
-  header { left: 16px; right: 16px }
+  header { left: 16px; right: 16px; gap: 8px }
+  header #generation label { min-width: 58px }
   #said { top: calc(max(16px, env(safe-area-inset-top)) + var(--control) + 8px); max-width: calc(100% - 32px) }
   #panel { left: 0; right: 0; bottom: 0; transform: none; width: 100%; border-radius: calc(var(--round) * 26px) calc(var(--round) * 26px) 0 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)) }
   #rows { display: grid; grid-template-columns: 1fr auto; gap: 2px }
@@ -157,7 +163,7 @@ dialog p + p { margin-top: 6px }
   #wall-name { min-width: 0 }
   #walls, .row:has(#walls) { gap: 7px }
 }
-@media (max-width: 350px) { #light-name { display: none } #more { padding: 0 10px } }
+@media (max-width: 350px) { #light-name { display: none } #more { padding: 0 10px } #glass label { padding: 0 4px } }
 @media (max-height: 520px) {
   #panel { padding-block: 8px }
   .pick label, #add { padding-block: 4px }
@@ -167,6 +173,6 @@ dialog p + p { margin-top: 6px }
   #bar { margin-top: 4px }
   #extra { margin-top: 8px }
 }
-@media (prefers-reduced-transparency: reduce) { #panel, header a, #said { background: var(--solid); -webkit-backdrop-filter: none; backdrop-filter: none } }
+@media (prefers-reduced-transparency: reduce) { #panel, header a, header .segments, #said { background: var(--solid); -webkit-backdrop-filter: none; backdrop-filter: none } }
 @media (prefers-contrast: more) { :root { --quiet: var(--ink); --line: light-dark(#0009, #fffa); --panel: var(--solid) } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important } }

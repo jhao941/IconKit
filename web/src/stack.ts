@@ -1,10 +1,12 @@
 import { type RGBA, rgba } from './color.js'
-import { type Group, type IconDocument, type Layer, canvas, colors, isMono } from './document.js'
+import { type Generation, type Group, type IconDocument, type Layer, canvas, colors, isMono, restLight } from './document.js'
 import type { Point, Rect } from './geometry.js'
-import { bendReach, edges, look, plate as plateOf, rim as rimOf, tint as ownTint } from './look.js'
-import { type Artwork, type Drawn, type Glass, type IconRenderer, Numbers, Steps, type Whole, bell, extentOf, frameOf, lightOf, textures, usage, whole } from './renderer.js'
+import { bendReach, edges, look, old, oldRim, plate as plateOf, rim as rimOf, tint as ownTint } from './look.js'
+import { oldShaders } from './oldShaders.js'
+import { oldStackShaders } from './oldStackShaders.js'
+import { type Artwork, type Drawn, type Glass, type IconRenderer, Numbers, Steps, type Whole, bell, extentOf, frameOf, lightOf, lightOld, textures, usage, whole } from './renderer.js'
 import { shaders } from './shaders.js'
-import { deepKernels, stackKernels, stackShaders } from './stackShaders.js'
+import { deepKernels, oldDeepKernels, oldStackKernels, sharedKernels, stackKernels, stackShaders } from './stackShaders.js'
 
 /** Where a stack is seen from. Angles in radians, lengths in shares of the canvas's side. */
 export interface Camera {
@@ -25,7 +27,7 @@ export function between(a: Camera, b: Camera, t: number): Camera {
 }
 
 export interface StackOptions {
-  /** Where the light comes from, in radians clockwise from the top. */
+  /** Where the light comes from, in radians clockwise from the top. If not said: as the document's look has it (`restLight`). */
   light?: number
   /** Tinted's color, its alpha how strong it is. */
   tint?: RGBA
@@ -46,6 +48,8 @@ export interface StackOptions {
 /** Three columns. */
 type Matrix3 = [number[], number[], number[]]
 interface Place { from: [number, number]; at: [number, number]; size: [number, number] }
+/** A layer's part of the canvas and of the atlases, whether a shadow of its group falls on it there, and its plane. */
+interface Part extends Place { layer: number; l: Layer; under: boolean; plane: number }
 /** A layer as it is in the atlases, and what of it goes to the shaders (`Sheet`). */
 interface Sheet {
   part: number[]; spot: number[]; piece: number[]; group: number; has: number; looks: number; layer: number
@@ -59,7 +63,19 @@ interface Sheet {
 
 /** Around every layer's place in the atlases (`stackPad`). */
 const pad = 16
-const ready = new WeakMap<IconRenderer, { module: GPUShaderModule; most: Promise<void>; deep?: Promise<void> }>()
+
+/** The steps on the GPU, each made for a renderer when it is first needed. */
+const steps = { shared: sharedKernels, now: stackKernels, nowDeep: deepKernels, old: oldStackKernels, oldDeep: oldDeepKernels }, compiled = new WeakMap<IconRenderer, { modules: [GPUShaderModule?, GPUShaderModule?]; done: Map<keyof typeof steps, Promise<void>> }>()
+async function ready(r: IconRenderer, isOld: boolean, ...some: (keyof typeof steps)[]) {
+  let made = compiled.get(r)
+  if (!made) compiled.set(r, made = { modules: [], done: new Map() })
+  const { modules, done } = made
+  await Promise.all(some.map(k => {
+    let p = done.get(k)
+    if (!p) done.set(k, p = r.compile(modules[isOld ? 1 : 0] ??= r.device.createShaderModule({ code: shaders + stackShaders + (isOld ? oldShaders + oldStackShaders : '') }), steps[k]))
+    return p
+  }))
+}
 
 /**
  * An icon with its layers apart, to be seen from any side.
@@ -100,7 +116,7 @@ export class IconStack {
   private constructor(r: IconRenderer, doc: IconDocument, n: number, wide: number, high: number, bends: boolean, joint: boolean) {
     this.r = r; this.document = doc; this.pixels = n
     const atlas = (format: GPUTextureFormat, k = 1, small = true) => this.texture(format, wide / k, high / k, small)
-    this.fills = atlas('rgba16float'); this.shades = atlas('rgba16float', 2); this.glass = atlas('rgba8unorm'); this.marks = atlas('rgba8unorm'); this.edges = atlas('rg32float', 1, false)
+    this.fills = atlas('rgba16float'); this.shades = atlas('rgba16float', 2); this.glass = atlas('rgba8unorm'); this.marks = atlas(doc.generation === 26 ? 'rgba16float' : 'rgba8unorm'); this.edges = atlas('rg32float', 1, false)
     this.bends = bends ? atlas('rgba16float', 1, false) : undefined; this.joint = joint ? atlas('rgba16float', 2) : undefined
     this.base = this.texture('rgba16float', n, n); this.rim = this.texture('rgba16float', n, n); this.none = this.texture('rgba16float', 1, 1, false)
     this.smooth = r.device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 4 }); this.numbers = new Numbers(r.device)
@@ -108,9 +124,8 @@ export class IconStack {
 
   /** `pixels`: the canvas's side in the layers' pictures, about as large as it is in the view. To be given back with `destroy`. */
   static async make(r: IconRenderer, doc: IconDocument, pixels = 1024): Promise<IconStack> {
-    let made = ready.get(r)
-    if (!made) { const module = r.device.createShaderModule({ code: shaders + stackShaders }); ready.set(r, made = { module, most: r.compile(module, stackKernels) }) }
-    await made.most
+    const isOld = doc.generation === 26
+    await ready(r, isOld, 'shared', isOld ? 'old' : 'now')
 
     // Which layers there are, and the part of the canvas each takes with its shadow.
     const n = pixels, unit = n / canvas, parts: { group: number; layer: number; from: [number, number]; size: [number, number] }[] = []
@@ -118,33 +133,35 @@ export class IconStack {
       if (g.visible && g.opacity > 0) g.layers.forEach((l, layer) => {
         const e = l.visible && (l.opacity > 0 || l.glass) ? filled(l, g) : undefined
         if (!e) return
-        const shaded = l.glass && g.shadow !== 'none', out = shaded ? 46 : 8, end = (v: number) => Math.min(Math.max(v, 0), n)
-        const x = end(Math.floor((e.x - out) * unit)), y = end(Math.floor((e.y - out) * unit)), right = end(Math.ceil((e.x + e.width + out) * unit)), bottom = end(Math.ceil((e.y + e.height + out + (shaded ? look.shadowOffset : 0)) * unit))
+        // (In the look of iOS 26 all layers cast a shadow, down and to the right.)
+        const shaded = (l.glass || isOld) && g.shadow !== 'none', out = shaded ? isOld ? old.shadowSigma * old.shadowReach + 4 : 46 : 8, down = shaded ? isOld ? old.shadowOffset : look.shadowOffset : 0, aside = isOld ? down : 0, before = out - aside, end = (v: number) => Math.min(Math.max(v, 0), n)
+        const x = end(Math.floor((e.x - before) * unit)), y = end(Math.floor((e.y - before) * unit)), right = end(Math.ceil((e.x + e.width + out + aside) * unit)), bottom = end(Math.ceil((e.y + e.height + out + down) * unit))
         if (right > x && bottom > y) parts.push({ group, layer, from: [x, y], size: [right - x, bottom - y] })
       })
     })
     const packed = pack(parts.map(p => p.size), r.device.limits.maxTextureDimension2D)
     if (!packed) return IconStack.make(r, doc, Math.ceil(pixels / 2))   // (many large layers)
     const { places, wide, high } = packed, groupOf = (i: number) => doc.groups[parts[i]!.group]!, layerOf = (i: number) => groupOf(i).layers[parts[i]!.layer]!
-    // Those under another glass of their group.
+    // Those under another glass of their group; in the look of iOS 26 those over any other of its layers.
     const extent = (l: Layer, g: Group) => l.picture && extentOf(l.picture, frameOf(l.picture, l, g))
     const under = new Set(parts.keys().filter(i => {
-      const g = groupOf(i), e = extent(layerOf(i), g)
+      const g = groupOf(i), e = isOld ? filled(layerOf(i), g) : extent(layerOf(i), g)
+      if (isOld) return g.shadow !== 'none' && e && parts.some((p, k) => p.group === parts[i]!.group && p.layer < parts[i]!.layer && meet(filled(layerOf(k), g), e))
       return g.shadow !== 'none' && g.individual && layerOf(i).glass && e && parts.some((p, k) => p.group === parts[i]!.group && p.layer > parts[i]!.layer && layerOf(k).glass && meet(extent(layerOf(k), g), e))
     }))
-    const it = new IconStack(r, doc, n, wide, high, parts.some((_, i) => groupOf(i).refraction !== 0 && layerOf(i).glass), under.size > 0)
+    const it = new IconStack(r, doc, n, wide, high, !isOld && parts.some((_, i) => groupOf(i).refraction !== 0 && layerOf(i).glass), under.size > 0)
     try {
       await it.fill(parts.map((p, i) => ({ ...p, at: places[i]! })), under, wide, high)
-      if (it.sheets.some(s => s.over)) await (made.deep ??= r.compile(made.module, deepKernels))
+      if (it.sheets.some(s => s.over)) await ready(r, isOld, isOld ? 'oldDeep' : 'nowDeep')
       return it
     } catch (e) { it.destroy(); throw e }
   }
 
   private async fill(parts: { group: number; layer: number; from: [number, number]; size: [number, number]; at: [number, number] }[], under: Set<number>, wide: number, high: number) {
-    const { r, document: doc, pixels: n } = this, mono = isMono(doc.appearance)
+    const { r, document: doc, pixels: n } = this, mono = isMono(doc.appearance), isOld = doc.generation === 26
     // The background and the icon's shape.
     const first = new Steps(r, n)
-    first.run('copy', [r.plate(doc, first)], [this.base])
+    first.run(isOld && mono ? 'placeBaseOld' : 'copy', [r.plate(doc, first)], [this.base])
     this.frame = r.frame(doc, first)
     this.shrink(first, [this.base])
     first.finish(textures(this.frame))
@@ -155,7 +172,7 @@ export class IconStack {
     const cover = (i: number, g: Group) => {
       const l = g.layers[i]!
       return !l.picture?.vector ? -1 : g.layers.findLastIndex((o, k) => {
-        const c = k > i && o.visible && o.opacity >= 1 && !o.blend && o.picture === l.picture && o.offset.x === l.offset.x && o.offset.y === l.offset.y && o.scale === l.scale ? colors(o.fill) : undefined
+        const c = k > i && o.visible && o.opacity >= 1 && !o.blend && o.picture === l.picture && o.offset.x === l.offset.x && o.offset.y === l.offset.y && o.scale === l.scale ? colors(o.fill, doc.generation) : undefined
         return c !== undefined && Math.min(c[0].a, c[1].a) >= 1
       })
     }
@@ -166,13 +183,13 @@ export class IconStack {
     for (const [of, g] of doc.groups.entries()) {
       const own = [...parts.keys()].filter(i => parts[i]!.group === of), layers = own.map(i => g.layers[parts[i]!.layer]!)
       if (!own.length) continue
-      const joined = !g.individual && layers.filter(l => l.glass).length > 1, lit = g.layers.filter(l => l.visible && l.glass && l.picture), vector = lit.some(l => l.picture!.vector)
+      const joined = !isOld && !g.individual && layers.filter(l => l.glass).length > 1, lit = g.layers.filter(l => l.visible && l.glass && l.picture), vector = lit.some(l => l.picture!.vector)
       this.groups.push(whole(g, lit.map(l => extentOf(l.picture!, frameOf(l.picture!, l, g))), doc, n / canvas))
       this.blurs.push(g.blur > 0 ? look.blur * g.blur / canvas : 0)
       const count = joined || own.some(i => under.has(i)) ? own.length : 1
       for (let k = 0; k < own.length; k += count) {
         const some = own.slice(k, k + count)
-        this.layers(some.map(i => ({ ...parts[i]!, l: g.layers[parts[i]!.layer]!, under: under.has(i), plane: planes.get(`${of} ${parts[i]!.layer}`) ?? planes.get(`${of} ${cover(parts[i]!.layer, g)}`) ?? 0 })), g, of, mono, joined, vector, wide, high)
+        this.layers(some.map((i): Part => ({ ...parts[i]!, l: g.layers[parts[i]!.layer]!, under: under.has(i), plane: planes.get(`${of} ${parts[i]!.layer}`) ?? planes.get(`${of} ${cover(parts[i]!.layer, g)}`) ?? 0 })), g, of, mono, joined, vector, wide, high)
         await r.device.queue.onSubmittedWorkDone()   // (the page goes on in between)
       }
     }
@@ -183,11 +200,11 @@ export class IconStack {
   }
 
   /** Some of a group's layers into the atlases. */
-  private layers(some: { layer: number; from: [number, number]; size: [number, number]; at: [number, number]; l: Layer; under: boolean; plane: number }[], g: Group, of: number, mono: boolean, joined: boolean, vector: boolean, wide: number, high: number) {
-    const { r, pixels: n } = this, s = new Steps(r, n), colored = g.shadow === 'layerColor' && !mono
-    const made = some.map(p => r.artwork(p.l, g, mono, s)), glassy = some.keys().filter(i => some[i]!.l.glass && made[i]).map(i => made[i]!).toArray()
+  private layers(some: Part[], g: Group, of: number, mono: boolean, joined: boolean, vector: boolean, wide: number, high: number) {
+    const { r, pixels: n } = this, isOld = this.document.generation === 26, s = new Steps(r, n), colored = g.shadow === 'layerColor' && !mono
+    const made = some.map(p => r.artwork(p.l, g, mono, s, this.document.generation)), glassy = some.keys().filter(i => some[i]!.l.glass && made[i]).map(i => made[i]!).toArray()
     // Combined: the group's glass is one piece, and each layer has its part of the light on that.
-    let one: Glass | undefined, deepest = s.nothing; const casts: (() => void)[] = []
+    let one: Glass | undefined, deepest = s.nothing, all = s.nothing; const casts: (() => void)[] = []   // (all: the fills so far, for the shadow they cast in the look of iOS 26)
     if (joined && glassy.length) {
       let shape = glassy[0]!.shape
       // (The first one's own shape is still needed: only what comes of the joining may be written over.)
@@ -202,7 +219,28 @@ export class IconStack {
       it.piece = [l.opacity, l.blend, mono ? 1 : 0, !l.picture!.vector && l.fill.kind !== 'artwork' ? 1 : 0]
       it.group = this.groups.length - 1; it.n = n; it.of = of; it.home = home; it.plane = p.plane
       s.run('placeFills', [a.art], [this.fills], place(), [], room())
-      if (l.glass) {
+      const shade = (cast: GPUTexture, to: GPUTexture) => { s.run('placeShadow', [cast], [to], place(2), [], room(2)); s.drop(cast) }
+      if (isOld) {
+        if (l.glass) {
+          const piece = r.piece(a.shape, a.ends, l.picture!.vector !== undefined, g, s, true)
+          s.run('placeGlassOld', [a.shape, piece.field], [this.glass, this.edges], [...place(), s.unit, old.clearEdge], [], room())
+          s.drop(piece.field)
+          it.has = g.specular === 'off' ? 1 : 5
+          if (g.blur > 0) it.looks = 2
+        }
+        if (g.shadow !== 'none' && g.shadowOpacity > 0 && l.opacity > 0) {
+          // The group casts one shadow, all its layers together. Each has what it adds to that, and one of its own for when they are apart.
+          const over = (below: GPUTexture) => { const to = s.texture(); s.run('addLayer', [a.art, below], [to], it.piece); return to }, alone = over(s.nothing), before = all
+          shade(r.castOld(alone, colored, g.shadowOpacity, s), this.shades)
+          s.drop(alone)
+          it.has |= 2
+          if (some.some(q => q.under)) {
+            all = over(before)
+            if (this.joint && p.under) { shade(r.castOld(all, colored, g.shadowOpacity, s, before), this.joint); it.has |= 8 }
+            s.drop(before)
+          }
+        }
+      } else if (l.glass) {
         const piece = one ?? r.piece(a.shape, a.ends, l.picture!.vector !== undefined, g, s)
         s.run('placeGlass', [a.shape, piece.shape, piece.field], [this.glass, this.edges], [...place(), s.unit, one ? 1 : 0], [], room())
         it.has = g.specular === 'off' ? 1 : 5
@@ -213,7 +251,7 @@ export class IconStack {
         }
         if (g.blur > 0) it.looks |= 2
         if (g.shadow !== 'none' && g.shadowOpacity > 0 && l.opacity > 0) {
-          const cast = (deep: GPUTexture, to: GPUTexture) => { const ring = r.cast(a.caster, deep, colored, g.shadowOpacity * l.opacity, s); s.run('placeShadow', [ring], [to], place(2), [], room(2)); s.drop(ring) }
+          const cast = (deep: GPUTexture, to: GPUTexture) => shade(r.cast(a.caster, deep, colored, g.shadowOpacity * l.opacity, s), to)
           const deep = s.redraw(s.nothing, (from, to) => s.run('deepen', [piece.field, piece.shape, from], [to]))
           cast(deep, this.shades)
           s.drop(deep)
@@ -223,7 +261,7 @@ export class IconStack {
         if (some.some(q => q.under)) deepest = s.redraw(deepest, (from, to) => s.run('deepen', [piece.field, piece.shape, from], [to]))
         if (!one) { s.drop(piece.field); if (piece.ways) s.drop(piece.ways) }
       }
-      it.over = it.looks !== 0 && this.sheets.some(s => s.group === it.group && s.has & 1) && !solid(l, g)
+      it.over = it.looks !== 0 && this.sheets.some(s => s.group === it.group && s.has & 1) && !solid(l, g, this.document.generation)
       this.sheets.push(it)
     })
     for (const c of casts) c()
@@ -241,11 +279,11 @@ export class IconStack {
   }
 
   /**
-   * The view from there, in extended sRGB, brighter than white in places (some 1.2), for `renderer.show` or `renderer.read`. It is the stack's own
+   * The view from there, in extended sRGB, brighter than white in places (some 1.2; 1.9 in the look of iOS 26), for `renderer.show` or `renderer.read`. It is the stack's own
    * and good until the next one.
    */
   draw(from: Camera, width: number, height: number, options: StackOptions = {}): Pick<Drawn, 'texture' | 'space'> {
-    const { r, sheets, pixels: n } = this, light = options.light ?? 0, stage = options.stage ?? rgba(0.36, 0.36, 0.36), a = this.document.appearance, side = from.zoom * Math.min(width, height), top = Math.max(...sheets.map(s => s.plane))
+    const { r, sheets, pixels: n } = this, doc = this.document, isOld = doc.generation === 26, light = options.light ?? restLight(doc.generation, doc.matching), stage = options.stage ?? rgba(0.36, 0.36, 0.36), a = doc.appearance, side = from.zoom * Math.min(width, height), top = Math.max(...sheets.map(s => s.plane))
     const encoder = r.device.createCommandEncoder(), pass = encoder.beginComputePass()
     const go = (name: string, entries: [number, GPUBindingResource][], w: number, h: number) => {
       const p = r.pipelines.get(name)!
@@ -274,15 +312,16 @@ export class IconStack {
     if (this.done?.width !== width || this.done.height !== height) { for (const t of [this.done, ...this.views]) t?.destroy(); this.views = []; this.done = this.texture('rgba16float', width, height, false) }
     while (this.views.length < Math.min(ends.length, 2)) this.views.push(this.texture('rgba16float', width, height, false))
 
-    const list = this.numbers.write(this.groups.length ? this.groups.flatMap(g => g.fade) : Array<number>(33).fill(0)), wholes = this.numbers.write(this.groups.length ? this.groups.flatMap(g => g.values) : Array<number>(7).fill(0)), about = this.numbers.write(sheets.flatMap(s => numbers(s)))
+    const list = this.numbers.write(this.groups.length ? this.groups.flatMap(g => Array.from({ length: 33 }, (_, i) => g.fade[i] ?? 0)) : Array<number>(33).fill(0)), wholes = this.numbers.write(this.groups.length ? this.groups.flatMap(g => g.values) : Array<number>(7).fill(0)), about = this.numbers.write(sheets.flatMap(s => numbers(s)))
     const seen = (t: GPUTexture) => t.createView(), written = (t: GPUTexture) => t.createView({ mipLevelCount: 1 }), many = (this.soft ?? this.none).createView({ dimension: '2d-array' })
     const all: [number, GPUBindingResource][] = [...[this.fills, this.shades, this.glass, this.marks, this.bends ?? this.none, this.base, this.rim].map((t, i): [number, GPUBindingResource] => [i, seen(t)]), [10, list], [11, r.sampler], [13, many], [14, seen(this.joint ?? this.none)], [15, about], [16, wholes], [17, this.smooth]]
+    const bound = isOld ? all.filter(([i]) => i !== 4) : all   // (nothing bends there)
     let below = this.none
     for (const [part, stop] of [...ends, sheets.length].entries()) {
       const last = stop === sheets.length, to = last ? this.done : this.views[part % 2]!
       const bent = bending(sheets.slice(part ? ends[part - 1]! : 1, stop).filter(s => (s.looks & 7) === 5), width, height)
-      const view = this.numbers.write([stage.r, stage.g, stage.b, part ? ends[part - 1]! : 0, ...plate, stop, ...tint, part ? 0 : 1, width, height, last ? 1 : 0, isMono(a) ? 1 : 0, a === 'tinted-dark' ? 1 : 0, laid, options.rims ?? 1, through, ...bent], 4), entries: [number, GPUBindingResource][] = [...all, [7, seen(below)], [8, written(to)], [18, view]]
-      go('stack', entries, width, height)
+      const view = this.numbers.write([stage.r, stage.g, stage.b, part ? ends[part - 1]! : 0, ...plate, stop, ...tint, part ? 0 : 1, width, height, last ? 1 : 0, isMono(a) ? 1 : 0, a === 'tinted-dark' ? 1 : 0, laid, options.rims ?? 1, through, ...bent], 4), entries: [number, GPUBindingResource][] = [...bound, [7, seen(below)], [8, written(to)], [18, view]]
+      go(isOld ? 'stackOld' : 'stack', entries, width, height)
       if (bent[2] > bent[0] && bent[3] > bent[1]) go('stackThrough', entries, bent[2] - bent[0], bent[3] - bent[1])
       below = to
       if (!last) for (const s of blurred) if (s.group === sheets[stop]!.group) {
@@ -290,7 +329,7 @@ export class IconStack {
         const k = s.across, weights = bell(this.blurs[s.group]! * k, look.blurReach), reach = (weights.length - 1) / 2, [x, y, w, h] = s.part.map(v => v * k) as [number, number, number, number]
         const room = (rx: number, ry: number) => { const x0 = Math.max(Math.floor(x) - 2 - rx, 0), y0 = Math.max(Math.floor(y) - 2 - ry, 0); return { start: [x0, y0], w: Math.min(Math.ceil(x + w) + 2 + rx, k) - x0, h: Math.min(Math.ceil(y + h) + 2 + ry, k) - y0 } }
         const whole = room(reach, reach), across = room(0, reach), rest = room(0, 0), bells = this.numbers.write(weights), [one, two] = this.loose as [GPUTexture, GPUTexture], own = this.numbers.write(numbers(s, whole.start, sheets.indexOf(s)), 4), pictures = s.looks & 4 ? [one, ...this.loose.slice(2)] : [one]
-        if (pictures.length > 1) go('stackGatherAll', [...all.filter(([i]) => i !== 5), [7, seen(below)], ...pictures.map((t, i): [number, GPUBindingResource] => [i ? 18 + i : 8, written(t)]), [12, own], [18, view]], whole.w, whole.h)
+        if (pictures.length > 1) go(isOld ? 'stackGatherAllOld' : 'stackGatherAll', [...bound.filter(([i]) => i !== 5), [7, seen(below)], ...pictures.map((t, i): [number, GPUBindingResource] => [i ? 18 + i : 8, written(t)]), [12, own], [18, view]], whole.w, whole.h)
         else go('stackGather', [[0, seen(below)], [1, seen(this.bends ?? this.none)], [8, written(one)], [11, r.sampler], [12, own], [18, view]], whole.w, whole.h)
         pictures.forEach((t, i) => {
           const soften = (way: number[], start: number[]) => this.numbers.write([...way, ...start, k, reach, s.looks & 1 || i ? 0 : 1], 4)
@@ -307,14 +346,15 @@ export class IconStack {
 
   /** The light on all glass and on the icon's edge. */
   private shine(light: number, go: (name: string, entries: [number, GPUBindingResource][], w: number, h: number) => void) {
-    const { pixels: n, document: doc } = this, toward = [Math.sin(light), -Math.cos(light)], mono = isMono(doc.appearance)
+    const { pixels: n, document: doc } = this, toward = [Math.sin(light), -Math.cos(light)], mono = isMono(doc.appearance), isOld = doc.generation === 26, unit = n / canvas
+    // (In points it is as large as in pixels: always one of the large ones, which look alike.)
     for (const s of this.sheets) if (s.has & 4) {
-      const values = lightOf(doc.groups[s.of]!, doc, n, toward), room = s.home.size.map(v => v + 2 * pad) as [number, number]
-      if (values) go('lightLayer', [[0, this.edges.createView()], [1, this.glass.createView({ mipLevelCount: 1 })], [8, this.marks.createView({ mipLevelCount: 1 })], [12, this.numbers.write([...values, 0, 0, ...s.home.at, ...room], 4)]], ...room)
+      const g = doc.groups[s.of]!, values = isOld ? lightOld(g, doc, unit, n, toward) : lightOf(g, doc, n, toward), room = s.home.size.map(v => v + 2 * pad) as [number, number]
+      if (values) go(isOld ? 'lightLayerOld' : 'lightLayer', [[0, this.edges.createView()], [1, this.glass.createView({ mipLevelCount: 1 })], [8, this.marks.createView({ mipLevelCount: 1 })], [12, this.numbers.write([...values, ...(isOld ? [] : [0, 0]), ...s.home.at, ...room], 4)]], ...room)
     }
     const edge = mono ? rimOf(doc.appearance, n) : { sharp: 0, soft: 0, dark: 0, darkReach: 1 }
-    const brim = [0, 0, 0, n / canvas, 0, 0, 0, 0, ...toward, 0, edge.sharp, edge.soft, edge.dark, edge.darkReach, 0, mono ? 0 : edges(n).line]
-    go('lightRim', [[0, this.frame.shape.createView()], [1, this.frame.field.createView()], [8, this.rim.createView({ mipLevelCount: 1 })], [12, this.numbers.write(brim, 4)]], n, n)
+    const brim = isOld ? [...toward, unit, 0, ...oldRim(doc.appearance, n), 0, 0, 0, 0, 0, 0, 0] : [0, 0, 0, unit, 0, 0, 0, 0, ...toward, 0, edge.sharp, edge.soft, edge.dark, edge.darkReach, 0, mono ? 0 : edges(n).line]
+    go(isOld ? 'lightRimOld' : 'lightRim', [[0, this.frame.shape.createView()], [1, this.frame.field.createView()], [8, this.rim.createView({ mipLevelCount: 1 })], [12, this.numbers.write(brim, 4)]], n, n)
     for (const t of [this.marks, this.rim]) smaller(t, (name, from, to, w, h) => go(name, [[0, from], [8, to]], w, h))
   }
 
@@ -348,8 +388,8 @@ function bending(some: Sheet[], width: number, height: number): [number, number,
 }
 
 /** Whether nothing shows through a layer, whatever it is drawn over. */
-function solid(l: Layer, g: Group): boolean {
-  const c = l.picture?.vector && l.opacity >= 1 && !l.blend && !g.translucency ? colors(l.fill) : undefined
+function solid(l: Layer, g: Group, look: Generation): boolean {
+  const c = l.picture?.vector && l.opacity >= 1 && !l.blend && !g.translucency ? colors(l.fill, look) : undefined
   return c !== undefined && Math.min(c[0].a, c[1].a) >= 1
 }
 

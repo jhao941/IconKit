@@ -1,6 +1,6 @@
 // Holds what this version draws against the pictures the Swift version left (see `icon-reference`):
-//   node tools/compare.mjs <folder with icons/ and pictures/> [--look default,dark] [--size 512|apart] [--what light|over|bare, flat|opening|right|plain] [--only "Name,Name"] [--pictures <folder>] [--part 1/4]
-// Prints how far each is off, in levels of 255 on average over the icon, the largest last. With --pictures: ours, theirs, and eight times the difference.
+//   node tools/compare.mjs <folder with icons/ and pictures/> [--look default,dark] [--size 512|apart] [--what light|over|bare, flat|opening|right|plain, composer|over-composer] [--only "Name,Name"] [--pictures <folder>] [--part 1/4] [--bright]
+// Prints how far each is off, in levels of 255 on average over the icon, the largest last; with --bright what is brighter than white counts too, up to 2. With --pictures: ours, theirs, and eight times the difference.
 import fs from 'node:fs'
 import path from 'node:path'
 import { browse } from './browser.mjs'
@@ -17,7 +17,7 @@ try {
   const all = []
   for (const row of rows) {
     try {
-      const r = await page.run(`compare(${JSON.stringify(row)}, ${Boolean(out)})`)
+      const r = await page.run(`compare(${JSON.stringify(row)}, ${Boolean(out)}, ${rest.includes('--bright') ? 2 : 1})`)
       if (r.png) fs.writeFileSync(path.join(out, r.file.replace('/', ' ') + '.png'), Buffer.from(r.png, 'base64'))
       if (r.problem) console.log('FAIL', r.file, r.problem)
       all.push(r)

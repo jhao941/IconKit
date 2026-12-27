@@ -8,6 +8,19 @@ export type Appearance = typeof appearances[number]
 /** Clear or Tinted: drawn in grays. */
 export const isMono = (a: Appearance) => a !== 'default' && a !== 'dark'
 
+/** The look an icon is drawn in: Apple gave its icons a new one with iOS 27 and macOS 27. */
+export type Generation = 26 | 27
+/**
+ * Where Apple shows an icon the way it is drawn here. In the look of iOS 26 two things differ: where the light comes from, and the glass below Clear
+ * and Tinted, which on the Home Screen is darker and blurs more. (In that of iOS 27 nothing does, as drawn here.)
+ */
+export type IconPlace = 'home-screen' | 'icon-composer'
+/**
+ * Where the light comes from if nothing else is said, in radians clockwise from the top: in iOS 26 from a little left of it on the Home Screen, where
+ * it follows the iPhone (this is where it is at rest), and from the top left in Icon Composer; since then from the top.
+ */
+export const restLight = (generation: Generation, matching: IconPlace = 'home-screen') => generation !== 26 ? 0 : matching === 'home-screen' ? -Math.PI / 10 : -Math.PI / 4
+
 /** In the order the shaders number them. */
 const blends = ['normal', 'darken', 'multiply', 'plus-darker', 'lighten', 'screen', 'plus-lighter', 'overlay', 'hard-light', 'soft-light']
 
@@ -20,24 +33,29 @@ export type Fill =
   | { kind: 'automatic'; color: RGBA }                        // the second color derived from the first
   | { kind: 'light' | 'dark' }                                // the system's own
 
-const all = (v: number) => rgba(v / 255, v / 255, v / 255)
+const all = (v: number) => rgba(v, v, v)
 /** The two colors, top to bottom where there is no axis. */
-export function colors(f: Fill): [RGBA, RGBA] | undefined {
+export function colors(f: Fill, look: Generation): [RGBA, RGBA] | undefined {
   switch (f.kind) {
     case 'solid': return [f.color, f.color]
     case 'gradient': return [f.from, f.to]
-    case 'automatic': return derived(f.color)
-    case 'light': return [all(255), all(245)]
-    case 'dark': return [all(31), all(15)]
+    case 'automatic': return derived(f.color, look)
+    case 'light': return look === 26 ? [all(1), all(0.9233)] : [all(1), all(245 / 255)]
+    case 'dark': return look === 26 ? [all(0.1921), all(0.0779)] : [all(31 / 255), all(15 / 255)]
   }
 }
+/** How far down the first color ends and the second begins, where there is no axis. In iOS 26 the color in the file takes 0.3 of an automatic gradient for itself. */
+export function span(f: Fill, look: Generation): [number, number] {
+  if (look !== 26 || f.kind !== 'automatic') return [0, 1]
+  return derived(f.color, look)[0] === f.color ? [0.3, 1] : [0, 0.7]
+}
 /** The colors as written in the file, which Dark's rules go by. */
-const written = (f: Fill): RGBA[] => f.kind === 'automatic' ? [f.color] : colors(f) ?? []
+const written = (f: Fill): RGBA[] => f.kind === 'automatic' ? [f.color] : colors(f, 27) ?? []
 
-/** In Display P3 the luma picks how much lighter (or darker) the other color is; saturation goes up a little. */
-function derived(c: RGBA): [RGBA, RGBA] {
-  const k = toP3(c), y = lumaInP3(c), lighten = y <= 0.25 ? 0.04 : y <= 0.5 ? 0.08 : y <= 0.75 ? 0.15 : -0.05
-  const one = (v: number) => { const s = v + 0.2 * (v - y); return Math.min(Math.max(lighten > 0 ? s + lighten * (1 - s) : s * (1 + lighten), 0), 1) }
+/** In Display P3 the luma picks how much lighter (or darker) the other color is, more so in iOS 26; saturation goes up a little. */
+function derived(c: RGBA, look: Generation): [RGBA, RGBA] {
+  const k = toP3(c), y = lumaInP3(c), steps = look === 26 ? [0.2, 0.25, 0.3, -0.1] as const : [0.04, 0.08, 0.15, -0.05] as const, lighten = y <= 0.25 ? steps[0] : y <= 0.5 ? steps[1] : y <= 0.75 ? steps[2] : steps[3]
+  const one = (v: number) => { const s = v + 0.2 * (v - y); return Math.min(Math.max(lighten > 0 ? s + lighten * (1 - s) : s * (1 + lighten), 0), look === 26 ? 2 : 1) }   // (there it may be brighter than white)
   const made = fromP3(rgba(one(k.r), one(k.g), one(k.b), c.a))
   return lighten > 0 ? [made, c] : [c, made]
 }
@@ -58,7 +76,7 @@ export interface Group {
   offset: Point; scale: number; ownDark: Set<string>
 }
 /** An Icon Composer document in one appearance, ready to draw. */
-export interface IconDocument { appearance: Appearance; background: Fill; groups: Group[] }   // bottom to top
+export interface IconDocument { appearance: Appearance; generation: Generation; matching: IconPlace; background: Fill; groups: Group[] }   // bottom to top
 
 export const canvas = 1024
 
@@ -126,11 +144,11 @@ function group(o: Json, a: string): Group {
   }
 }
 
-/** The document of a .icon in one appearance, with the pictures it needs. */
-export async function read(file: IconFile, appearance: Appearance): Promise<IconDocument> {
+/** The document of a .icon in one appearance, with the pictures it needs. `generation`: the look of iOS 26 or 27 (if not said); `matching`: the icons on the Home Screen (if not said) or in Icon Composer. */
+export async function read(file: IconFile, appearance: Appearance, { generation = 27, matching = 'home-screen' }: { generation?: Generation; matching?: IconPlace } = {}): Promise<IconDocument> {
   const root = object(file.json) ?? {}, key = isMono(appearance) ? 'tinted' : appearance, r = new Values(root, key), f = r.get('fill'), own = f === undefined ? undefined : fill(f)
   const automatic = own?.kind === 'artwork' || own?.kind === 'none'
-  const doc: IconDocument = { appearance, background: automatic ? { kind: 'light' } : own ?? { kind: 'solid', color: rgba(1, 1, 1) }, groups: list(root['groups']).reverse().map(g => group(g, key)) }
+  const doc: IconDocument = { appearance, generation, matching, background: automatic ? { kind: 'light' } : own ?? { kind: 'solid', color: rgba(1, 1, 1) }, groups: list(root['groups']).reverse().map(g => group(g, key)) }
   await Promise.all(doc.groups.flatMap(g => g.layers).map(async l => { if (l.image !== undefined) { const p = await file.picture(l.image); if (p) l.picture = p } }))
   if (appearance === 'dark') adaptToDark(doc, r.ownDark.has('fill'), automatic)
   return doc
@@ -145,6 +163,8 @@ function adaptToDark(doc: IconDocument, own: boolean, automatic: boolean) {
   const free = (o: Set<string>, ...keys: string[]) => !keys.some(k => o.has(k))
   for (const g of doc.groups) if (free(g.ownDark, 'opacity', 'blend-mode')) for (const l of g.layers) if (free(l.ownDark, 'opacity', 'blend-mode', 'fill')) {
     const light = l.fill.kind === 'artwork' ? l.picture?.isLight ?? false : l.fill.kind !== 'none' && l.fill.kind !== 'dark' && written(l.fill).every(c => lightness(c) >= 0.85)
-    if (light) l.fill = f.kind === 'gradient' ? { ...f, start: { x: 0.5, y: 0 }, stop: { x: 0.5, y: 1 } } : f
+    if (!light) continue
+    if (doc.generation === 26 && l.fill.kind === 'solid' && l.fill.color.a < 1 && f.kind === 'solid') l.fill = { kind: 'solid', color: { ...f.color, a: f.color.a * l.fill.color.a } }
+    else l.fill = f.kind === 'gradient' ? { ...f, start: { x: 0.5, y: 0 }, stop: { x: 0.5, y: 1 } } : f
   }
 }

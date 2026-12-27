@@ -17,6 +17,20 @@ export function fade(t: number): number[] {
   return a.map((v, k) => v + (b[k]! - v) * (x - i))
 }
 
+/** The numbers of the look of iOS 26, which shares `look`'s only where these have none. Lengths in canvas units; those of its `pane` in points. */
+export const old = table.old.numbers
+/** Its light on edges, which goes by the icon's size in points; `band` and `onPale` (on a pale background): from, to, glow, facing, fall. */
+export const oldEdges = (points: number) => step(table.old.edges, points)
+/** The icon's rim there: how far it reaches in, how strong it is all around, facing the light and facing away. */
+export function oldRim(a: Appearance, points: number): number[] {
+  const e = oldEdges(points)
+  return [e.reach, ...(a === 'dark' || a === 'clear-dark' || a === 'tinted-dark' ? e.rimInDark : e.rim)]
+}
+/** A light on what Clear and Tinted lie on there, which fades from this at the top to 0. */
+export const oldPlateLight = (a: Appearance) => table.old.plateLight[a as keyof typeof table.old.plateLight]
+/** The tint of the glass below them on its Home Screen, weakened by its alpha, in sRGB. */
+export const oldPaneTint = (t: RGBA) => { const y = 0.2126 * t.r + 0.7152 * t.g + 0.0722 * t.b; return [t.r, t.g, t.b].map(v => y + (v - y) * t.a) }
+
 /** Icon Composer's own tint: halfway from blue to purple, five eighths strong. */
 export const tint: RGBA = rgba(table.tint[0]!, table.tint[1]!, table.tint[2]!, table.tint[3]!)
 

@@ -76,6 +76,65 @@
     "tintedDarkLight" : 0.15,
     "veil" : 0.8506
   },
+  "old" : {
+    "edges" : [
+      {
+        "band" : [6, 18, 0.081, 0.3, 0.79],
+        "from" : 128,
+        "onPale" : [6, 18, 0.05, 0.186, 0.79],
+        "reach" : 22,
+        "rim" : [0.079, 0.584, 0.388],
+        "rimInDark" : [0.049, 0.408, 0.251]
+      },
+      {
+        "band" : [0, 12, 0.0517, 0.18, 0],
+        "from" : 60,
+        "onPale" : [8.2, 17.5, 0.06, 0.232, 0.7],
+        "reach" : 22,
+        "rim" : [0.079, 0.584, 0.388],
+        "rimInDark" : [0.049, 0.408, 0.251]
+      },
+      {
+        "band" : [2, 12, 0.0517, 0.2, 0],
+        "from" : 25,
+        "onPale" : [9.7, 23.4, 0.0326, 0.164, 0.74],
+        "reach" : 30,
+        "rim" : [0.0595, 0.492, 0.295],
+        "rimInDark" : [0.04, 0.309, 0.202]
+      },
+      {
+        "band" : [3.2, 13.1, 0.0316, 0.2, 0],
+        "from" : 0,
+        "onPale" : [9.8, 20.5, 0.023, 0.13, 0.68],
+        "reach" : 39,
+        "rim" : [0.0395, 0.4, 0.256],
+        "rimInDark" : [0.03, 0.207, 0.154]
+      }
+    ],
+    "numbers" : {
+      "clearEdge" : 27.5,
+      "colorShadow" : 0.5,
+      "glow" : 130,
+      "largest" : 84,
+      "neutralShadow" : 0.1,
+      "paleGround" : 0.99,
+      "paneBend" : 41.5,
+      "paneBlur" : 3.1,
+      "paneCore" : 1.1,
+      "paneCorner" : 1.529,
+      "paneReach" : 10,
+      "paneSharp" : 0.35,
+      "shadowOffset" : 16,
+      "shadowReach" : 2.48,
+      "shadowSigma" : 21.2
+    },
+    "plateLight" : {
+      "clear-dark" : 0.12,
+      "clear-light" : 0.1,
+      "tinted-dark" : 0.15,
+      "tinted-light" : 0.15
+    }
+  },
   "plate" : {
     "clear-dark" : {
       "plate" : [0.17, 0.17, 0.17],

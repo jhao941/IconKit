@@ -7,20 +7,20 @@ const file = name => { if (known.size > 6) known.delete(known.keys().next().valu
 const light = v => { const a = Math.abs(v); return Math.sign(v) * (a <= 0.04045 ? a / 12.92 : ((a + 0.055) / 1.055) ** 2.4) }, coded = v => { const a = Math.abs(v); return Math.sign(v) * (a <= 0.0031308 ? a * 12.92 : 1.055 * a ** (1 / 2.4) - 0.055) }
 let behind, stack, stackOf
 
-/** A row of index.json: how far off it is, in levels of 255 in Display P3, cut at 0 and 1, over the icon (layers apart: over all that isn't the stage); and three pictures side by side if asked for. */
-export async function compare(row, picture) {
+/** A row of index.json: how far off it is, in levels of 255 in Display P3, cut at 0 and 1 (or `most`), over the icon (layers apart: over all that isn't the stage); and three pictures side by side if asked for. */
+export async function compare(row, picture, most = 1) {
   const raw = await new Response((await fetch('/pictures/' + row.file)).body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(), b = new Float16Array(raw), n = row.width
-  const doc = await read(await file(row.icon), row.appearance), start = performance.now()
+  const doc = await read(await file(row.icon), row.appearance, { generation: row.generation, matching: row.matching === 'iconComposer' ? 'icon-composer' : 'home-screen' }), start = performance.now()
   if (row.behind === 'picture') behind ??= await createImageBitmap(await (await fetch('/pictures/behind.png')).blob())
   const apart = row.kind === 'apart'
   if (apart && stackOf !== row.icon + row.appearance) { stack?.destroy(); stackOf = undefined; stack = await IconStack.make(renderer, doc, row.layers); stackOf = row.icon + row.appearance }
-  const drawn = apart ? stack.draw(camera(row.camera), n, row.height, { light: row.light, rims: row.rims, through: row.through ?? 0, stage: rgba(row.stage, row.stage, row.stage) }) : renderer.render(doc, n, { light: row.light, behind: row.behind === 'picture' ? behind : row.behind === 'nothing' ? 'nothing' : 'plate' }), a = await renderer.read(drawn), time = performance.now() - start
+  const drawn = apart ? stack.draw(camera(row.camera), n, row.height, { light: row.light, rims: row.rims, through: row.through ?? 0, stage: rgba(row.stage, row.stage, row.stage) }) : renderer.render(doc, n, { light: row.light, scale: row.scale, behind: row.behind === 'picture' ? behind : row.behind === 'nothing' ? 'nothing' : 'plate' }), a = await renderer.read(drawn), time = performance.now() - start
   if (!apart) renderer.release(drawn)
   const p3 = (v, i) => {   // the premultiplied numbers in Display P3, on nothing
     const k = v[i + 3]; if (!(k > 0)) return [0, 0, 0]
     let c = [v[i] / k, v[i + 1] / k, v[i + 2] / k]
     if (row.space === 'srgb') { const [r, g, b] = c.map(light); c = [0.822462 * r + 0.177538 * g, 0.0331942 * r + 0.9668058 * g, 0.0170826 * r + 0.0723974 * g + 0.91052 * b].map(coded) }
-    return c.map(x => Math.min(Math.max(x, 0), 1) * k)
+    return c.map(x => Math.min(Math.max(x, 0), most) * k)
   }
   let sum = 0, count = 0, worst = 0
   const shown = picture ? new OffscreenCanvas(n * 3, n).getContext('2d', { colorSpace: 'display-p3' }) : undefined, d = shown?.createImageData(n * 3, n)

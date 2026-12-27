@@ -339,6 +339,10 @@ ${lay('lay', 0)}${lay('layDeep', 0, true)}
 ${stack('stack', 'lay')}
 ${stack('stackThrough', 'layDeep', true)}`
 
-export const stackKernels: readonly string[] = ['placeFills', 'placeShadow', 'placeGlass', 'lightLayer', 'lightRim', 'copy', 'halve', 'halveBytes', 'stackGather', 'stackBlur', 'stack']
+/** What both looks take. */
+export const sharedKernels: readonly string[] = ['placeFills', 'placeShadow', 'copy', 'halve', 'halveBytes', 'stackGather', 'stackBlur']
+export const stackKernels: readonly string[] = ['placeGlass', 'lightLayer', 'lightRim', 'stack']
 /** Only where glass lies over glass in a group. */
 export const deepKernels: readonly string[] = ['stackGatherAll', 'stackThrough']
+/** The same in the look of iOS 26 (oldStackShaders.ts). */
+export const oldStackKernels: readonly string[] = ['placeBaseOld', 'moreOld', 'placeGlassOld', 'lightLayerOld', 'lightRimOld', 'stackOld'], oldDeepKernels: readonly string[] = ['stackGatherAllOld']

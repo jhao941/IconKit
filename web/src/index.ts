@@ -1,4 +1,4 @@
-export { type Appearance, type Fill, type Group, type IconDocument, type Layer, appearances, isMono, read } from './document.js'
+export { type Appearance, type Fill, type Generation, type Group, type IconDocument, type IconPlace, type Layer, appearances, isMono, read, restLight } from './document.js'
 export { type RGBA, rgba } from './color.js'
 export { type Drawn, IconRenderer, type Options, type Prepared } from './renderer.js'
 export { IconFile } from './source.js'

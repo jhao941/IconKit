@@ -16,12 +16,12 @@ system, and which rules of the system’s renderer it follows.
 | `look.json` | The measured numbers, for other platforms |
 | `web/src` | The web version, in TypeScript |
 | `web/src/shaders.ts`, `web/src/stackShaders.ts` | The WebGPU shaders |
+| `web/src/oldShaders.ts`, `web/src/oldStackShaders.ts` | Those for the look of iOS 26 |
 | `Demo` | The demo app for iPhone, iPad and Mac. It uses the icons and photos in `web/demo` |
 | `web/demo` | The web demo, with its example icons and background photos |
 | `web/tools` | Tools that build, serve and compare the web version |
 
-The Swift and web versions have to stay the same, apart from the look of iOS 26, which
-only the Swift version has so far. When you change
+The Swift and web versions have to stay the same. When you change
 `Shaders.metal`, make the same change in the WebGPU shaders. When you change
 `Look.swift`, write `look.json` again:
 
@@ -69,6 +69,10 @@ To compare the closed layers of an `IconStack` with the flat icon instead, use
    ```bash
    node tools/compare.mjs <folder>
    ```
+
+To compare the look of iOS 26, add `--generation 26` in the first step, and use another
+folder. For the icons after `--more`, there are also pictures as in Icon Composer and of an
+icon at 3×. With `--bright`, the comparison includes values above white.
 
 To check the types in the web version, install TypeScript and run `tsc -p .` in
 the `web` folder.
@@ -156,9 +160,10 @@ later, `IconView` shows them on HDR displays; to turn this off, use
 `Generation.ios26` was measured on pictures of the renderer in iOS 26.5, at 512 pixels and
 at 20 to 128 points, with their values above white. It has its own shaders, whose names
 end in `Old`, so that a change to them can’t affect the look of iOS 27. Only Icon
-Composer’s glass below Clear and Tinted is shared. Its numbers are in `Look.swift` and in
-these shaders. They aren’t in `look.json`. Lengths are in units of the canvas, which is
-1024 wide.
+Composer’s glass below Clear and Tinted is shared. Its numbers are in `Look.swift`, in
+`look.json` under `old`, and in these shaders. What only icons in Settings have isn’t in
+`look.json`, because the web version doesn’t draw them. Lengths are in units of the canvas,
+which is 1024 wide.
 
 - **Three places.** iOS 26 draws an icon anew on the Home Screen and in the App Library.
   Icon Composer draws it the same way, apart from the light and the glass below Clear and

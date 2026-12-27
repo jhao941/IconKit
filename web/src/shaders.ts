@@ -268,10 +268,10 @@ struct Cast { unit: f32, opacity: f32, colored: f32, bright: f32, ring: f32 }
   textureStore(out, p, vec4f(select(vec3f(), a.rgb / max(a.a, 0.001) * u.bright * r, u.colored > 0 && a.a > 0.001), r));
 }
 // By the weights in \`list\`. (\`onPlate\`: beyond the canvas lies what the groups lie on, not nothing.)
-struct Blur { way: vec2f, reach: f32, down: f32, onPlate: f32 }
+struct Blur { way: vec2f, reach: f32, shift: f32, onPlate: f32 }
 @group(0) @binding(12) var<uniform> blur_: Blur;
 @compute @workgroup_size(8, 8) fn blur(@builtin(global_invocation_id) id: vec3u) {
-  let p = vec2i(id.xy) - vec2i(0, i32(blur_.down)); let end = size(t0) - 1; let r = i32(blur_.reach); let way = vec2i(blur_.way); var s = vec4f();
+  let end = size(t0) - 1; let r = i32(blur_.reach); let way = vec2i(blur_.way); let p = vec2i(id.xy) - way * i32(blur_.shift); var s = vec4f();
   for (var i = -r; i <= r; i++) {
     let q = p + way * i; let c = clamp(q, vec2i(0), end);
     if (all(q == c)) { s += at(t0, q) * list[i + r]; } else if (blur_.onPlate > 0) { s += vec4f(at(t1, c).rgb, 1) * list[i + r]; }

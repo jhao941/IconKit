@@ -36,14 +36,24 @@
         <input id="angle" type="text" inputmode="numeric" maxlength="7" autocomplete="off" spellcheck="false" aria-label="Light angle in degrees">
       </div>
     </div>
-    <div class="segments" id="view" role="radiogroup" aria-label="View">
-      <label title="Show the finished icon"><input type="radio" name="view" value="2d" checked><span>2D</span></label>
-      <label title="Show layers in 3D"><input type="radio" name="view" value="3d"><span>3D</span></label>
+    <div id="modes">
+      <div class="segments" id="generation" role="radiogroup" aria-label="Look">
+        <label title="Show icons in the look of iOS 27"><input type="radio" name="generation" value="27" checked><span>iOS 27</span></label>
+        <label title="Show icons in the look of iOS 26"><input type="radio" name="generation" value="26"><span>iOS 26</span></label>
+      </div>
+      <div class="segments" id="view" role="radiogroup" aria-label="View">
+        <label title="Show the finished icon"><input type="radio" name="view" value="2d" checked><span>2D</span></label>
+        <label title="Show layers in 3D"><input type="radio" name="view" value="3d"><span>3D</span></label>
+      </div>
     </div>
     <button id="more" type="button" aria-expanded="false" aria-controls="fold">Options<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button>
   </div>
   <div id="fold" inert><div><div id="extra">
     <div class="row in2d"><span class="name" id="wall-name">Background</span><span id="walls" role="radiogroup" aria-labelledby="wall-name"></span><button id="paper" type="button" aria-label="Choose Picture…" title="Choose your own picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><input id="picture" type="file" accept="image/*" hidden></div>
+    <div class="row" id="glass" hidden><span class="name" id="glass-name">Glass</span><div class="segments" role="radiogroup" aria-labelledby="glass-name">
+      <label title="Match the glass and light of the Home Screen"><input type="radio" name="glass" value="home-screen" checked><span>Home Screen</span></label>
+      <label title="Match the glass and light of Icon Composer"><input type="radio" name="glass" value="icon-composer"><span>Icon Composer</span></label>
+    </div></div>
     <label class="row in3d"><span class="name">Layer Spacing</span><input id="open" type="range" min="0" max="100" value="100"><output id="open-said"></output></label>
     <label class="row"><span class="name">Icon Size</span><input id="size" type="range" min="24" max="512" value="320"><output id="size-said"></output></label>
     <label class="row tinted"><span class="name">Tint Color</span><input id="tint" type="color" value="#2f7bff"></label>

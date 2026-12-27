@@ -315,11 +315,20 @@ const view = stack.draw(camera({ yaw: 0.4 }), canvas.width, canvas.height)
 renderer.show(view, context.getCurrentTexture())
 ```
 
+要按 iOS 26 的样子绘制，在读取图标时传入 `generation`。默认画成主屏幕上的样子；要画成 Icon Composer 里的样子，再传入 `matching: 'icon-composer'`。小图标边缘的光会随图标的点数变化，因此还要告诉渲染器每个点对应多少像素：
+
+```js
+const old = await read(await IconFile.at('icons/Sunset.icon'), 'default', { generation: 26 })
+const drawn = renderer.render(old, canvas.width, { scale: devicePixelRatio })
+```
+
+这种样式有哪些不同，请参阅[使用 iOS 26 样式](#使用-ios-26-样式)。
+
 ### 运行演示
 
-演示有两个版本：一个是 iPhone、iPad 和 Mac 上的 App，一个是网页。两个版本都可以查看图标的六种外观、拆开图层、在照片上拖动图标、转动光照，也能打开你自己的 `.icon` 文件。这些文件只会保留在你的设备上。
+演示有两个版本：一个是 iPhone、iPad 和 Mac 上的 App，一个是网页。两个版本都可以查看图标的六种外观、在 iOS 27 和 iOS 26 样式之间切换、拆开图层、在照片上拖动图标、转动光照，也能打开你自己的 `.icon` 文件。这些文件只会保留在你的设备上。
 
-**App。** App 版还可以用 SF Symbols 制作图标、在 iOS 27 和 iOS 26 样式之间切换，并对比 IconKit 和系统的玻璃。需要 iOS 18、iPadOS 18、macOS 15 或更高版本。
+**App。** App 版还可以用 SF Symbols 制作图标，并对比 IconKit 和系统的玻璃。需要 iOS 18、iPadOS 18、macOS 15 或更高版本。
 
 1. 用 Xcode 打开 `Demo/IconKitDemo.xcodeproj`。
 2. 选择你的 Mac、模拟器或真机，然后点击 Run。使用真机运行时，需要先在 Signing & Capabilities 中选择你的开发团队，并填写一个自己的 Bundle Identifier。
@@ -346,7 +355,6 @@ node tools/serve.mjs
 ## 限制
 
 - 图标有 iOS 27（macOS 27）和 iOS 26 两种样式，形状固定为 iOS 图标的形状。针对单个平台或从右到左语言的设置会被忽略。
-- 网页版还没有 iOS 26 样式。
 - 不支持 SVG 文件中的文字、图案、滤镜和标记（marker），需要先把它们转换成形状。
 - IconKit 的玻璃不能叠加在实时变化的内容上（例如滚动的列表），也不支持旋转的视图。遇到这些情况，请改用系统的玻璃。
 - 网页版不支持 SF Symbols，没有外观之间的过渡，也没有玻璃外圈的暗线。
