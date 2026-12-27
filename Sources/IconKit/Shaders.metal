@@ -455,7 +455,8 @@ struct PaneOld { float strength; float reach; float corner; int kind; float3 tin
 kernel void paneOld(uint2 p [[thread_position_in_grid]], constant PaneOld& u [[buffer(0)]], Tex behind [[texture(0)]], In shape [[texture(1)]], In field [[texture(2)]], Out out [[texture(3)]]) {
     float a = shape.read(p).a; Around s = around(p, field, a); float4 c = 0;
     if (s.depth <= -1) { out.write(float4(0), p); return; }
-    float2 middle = float2(shape.get_width(), shape.get_height()) / 2, from = float2(p) + 0.5 - middle, outward = normalize(sign(from) * max(abs(from) - middle + u.corner, 0.0) + 1e-4 * from);
+    float2 middle = float2(shape.get_width(), shape.get_height()) / 2, from = float2(p) + 0.5 - middle;
+    float2 outward = all(from == 0) ? float2(0) : normalize(sign(from) * max(abs(from) - middle + u.corner, 0.0) + 1e-4 * from);   // (nowhere from the very middle)
     for (int i = 0; i < 4; i++) {
         float2 o = float2(i & 1, i >> 1) * 0.5 - 0.25; float t = saturate(max(s.depth - dot(o, s.outward), 0.0) / u.reach);
         c += behind.sample(smooth, clamp(float2(p) + 0.5 + o - outward * u.strength * (1 - sqrt(max(1 - (1 - t) * (1 - t), 0.0))), 0.5, 2 * middle - 0.5));   // (a small icon bends it beyond its far side)
