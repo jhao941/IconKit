@@ -13,7 +13,7 @@ struct GlassPage: View {
     @State private var picture: CGImage?
     /// Where the picture lies in the window.
     @State private var area = CGRect.zero
-    @State private var glass = GlassKind.iconKit
+    @State private var glass = GlassKind.homeScreen
 
     var body: some View {
         DemoPage {
@@ -21,8 +21,8 @@ struct GlassPage: View {
         } controls: {
             Section("Glass") {
                 Picker("Glass", selection: $glass) {
-                    Text("IconKit").tag(GlassKind.iconKit)
-                    Text("No Line").tag(GlassKind.iconKitWithoutLine)
+                    Text("Home Screen").tag(GlassKind.homeScreen)
+                    Text("Icon Composer").tag(GlassKind.iconComposer)
                     if #available(iOS 26, macOS 26, *) {
                         Text("System").tag(GlassKind.system)
                     }
@@ -52,8 +52,8 @@ struct GlassPage: View {
 }
 
 private enum GlassKind {
-    /// Drawn by IconKit, with the thin dark line that icons on the Home Screen have, or without it.
-    case iconKit, iconKitWithoutLine
+    /// Drawn by IconKit, as on the Home Screen, with a thin dark line around it, or as in Icon Composer, without the line.
+    case homeScreen, iconComposer
     /// The Liquid Glass of the system.
     case system
 }
@@ -77,10 +77,10 @@ private struct GlassStage: View {
                 IconView(
                     icon,
                     appearance: style.appearance,
+                    highlights: glass == .iconComposer ? .iconComposer : .homeScreen,
                     tint: style.tint,
                     light: style.light,
-                    on: glass == .system ? .glass : .picture(picture, filling: area),
-                    lineAroundGlass: glass != .iconKitWithoutLine
+                    on: glass == .system ? .glass : .picture(picture, filling: area)
                 )
                 .animation(style.fade, value: style.appearance)
                 .frame(width: side, height: side)

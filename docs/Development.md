@@ -159,7 +159,15 @@ names end in `Old`, so that a change to them can’t affect the look of iOS 27. 
 numbers are in `Look.swift` and in these shaders. They aren’t in `look.json`. Lengths
 are in units of the canvas, which is 1024 wide.
 
-- **Light.** It comes from the top left, at −45°.
+- **Three places.** iOS 26 draws an icon anew on the Home Screen and in the App Library.
+  Icon Composer draws it the same way, apart from the light. In Settings and similar lists,
+  iOS shows finished pictures, which differ in three ways: they have a thin line, the light
+  comes from −45°, and highlights on a pale background lie nearer to the edge below 128
+  points. `Highlights` chooses between the first two. The third is only for `SymbolIcon` and
+  for `icon-compare` (`IconDocument.isInSettings`), since the renderer in the simulator
+  makes such pictures.
+- **Light.** On the Home Screen it follows the iPhone. When iOS can’t measure motion, it’s
+  fixed at −18°, and so is IconKit’s. In Icon Composer it comes from −45°, the top left.
 - **Brighter than white.** Pictures from iOS 26.5 state a headroom of 1, though some
   have values up to 1.9. `IconRenderer` states the same, so what’s above white is cut in
   an ordinary picture. `IconView` shows it. Whether an iPhone with iOS 26 does wasn’t
@@ -169,17 +177,23 @@ are in units of the canvas, which is 1024 wide.
   (`Look.oldEdges`). Everything else is the same at every size.
 - **Rim.** It reaches 22 units into the icon and has no dark edge. It’s brightest where
   the edge faces the light, less bright on the opposite side, and goes up to 1.084. Below
-  60 points it’s wider and weaker: it reaches 30 units, and 39 below 25 points.
+  60 points it’s wider and weaker: it reaches 30 units, and 39 below 25 points. In Dark,
+  Clear Dark and Tinted Dark, it has about two thirds of its strength.
 - **Highlights.** They are added to the color below, without an upper limit, in a band
-  from 6 to 18 units inside the edge. On a pale background they have 62% of
-  the strength. Below 128 points the band begins nearer to the edge. It can be thinner
-  than a pixel, so what counts is how much of each pixel it covers.
-- **Thin line.** On a background with a color of 0.99 or lighter, a line of 12% black
-  lies along the edge of the icon, and one of 15% white if all of its colors are darker
-  than 0.2. It’s 4/3 points wide, 1 point below 128 points, and 2/3 below 60. It lies
-  over the rim. Each group hides it where the group is opaque, unless the group has a
-  bitmap image that doesn’t reach beyond the canvas. Clear and Tinted don’t have it. Icons
-  on the Home Screen don’t have it either, but IconKit draws it, as the renderer does.
+  from 6 to 18 units inside the edge. Below 128 points the band begins nearer to the
+  edge. It can be thinner than a pixel, so what counts is how much of each pixel it covers.
+  On a pale background, highlights are weaker and always begin 6 to 10 units inside. In the
+  finished pictures, they have 62% of the strength there and lie where they always do.
+- **Thin line.** Only finished pictures have it. On a background with a color of 0.99 or
+  lighter, a line of 12% black lies along the edge of the icon, and one of 15% white if
+  all of its colors are darker than 0.196. It’s 4/3 points wide, 1 point below 128
+  points, and 2/3 below 60. It lies over the rim. Each group hides it where the group is
+  opaque, unless the group has a bitmap image that doesn’t reach beyond the canvas.
+  Clear and Tinted don’t have it.
+- **Icons in Settings.** Unlike in iOS 27, nothing about the glass changes with the size:
+  highlights, a translucency of 0.1 and a neutral shadow of 0.2 are there from 12 to 256
+  points and in every appearance. The symbol is larger up to 26 and up to 20 points, as in
+  iOS 27. The system’s pictures aren’t limited to 8 bits, and white is white.
 - **Shadow.** Each group casts one, from all of its layers together. It’s moved by 16
   units to the right and 16 down, and lies under the whole group.
 - **Glass.** The glass of the layers doesn’t bend what’s behind it. Combined and
@@ -187,9 +201,15 @@ are in units of the canvas, which is 1024 wide.
 - **The glass below Clear and Tinted.** It was measured on the glass that iOS 26.5 puts
   below its icons. Its lengths are in points and the same for icons of every size: it
   bends the picture by up to 41.5 points at the edge, 10 points deep, and blurs it by about
-  3. Its colors are linear in sRGB (`paneOld`). There’s no dark line around it. The artwork
-  is white with an opacity that is its gray, or the tint in Tinted Dark, and lies over the
-  glass in sRGB. The rim is part of the artwork.
+  3. Its colors are linear in sRGB (`paneOld`). There’s no dark line around it, and it
+  doesn’t change with the light. If the Home Screen dims its wallpaper, Clear Light still
+  shows it undimmed, so pass that picture. The artwork is screened over the glass in sRGB,
+  and the rim is part of the artwork.
+- **The tint in Tinted Dark.** The artwork is multiplied by the tint before it’s screened
+  over the glass. The glass takes the tint’s numbers in sRGB. The artwork takes its numbers
+  in Display P3 but uses them as sRGB, so its color is a little paler. The Home Screen does
+  the same, except in icons without glass, highlights or shadows, where the artwork takes
+  the sRGB numbers too. IconKit doesn’t make this exception.
 - **The system’s glass in `IconView`.** The clear glass that apps get in iOS 26 is lighter
   than the one below its icons, so `GlassPlate` darkens it with a tint. This is only done
   in iOS 26 and macOS 26, and the tints were chosen in iOS 26.5.
@@ -197,6 +217,17 @@ are in units of the canvas, which is 1024 wide.
   0.078. Clear and Tinted have a light on the background that fades from the top.
   Automatic gradients keep the color of the file over 30% of the height, and can
   be brighter than white.
+
+Don’t draw a light and a dark appearance in one process when you make pictures with the
+renderer of iOS 26.5. The first one decides how strong the rim is in all that follow, so
+Dark after Default gets the rim of Default. The Home Screen has a similar bug: after a
+change of appearance, some of the light can keep its old strength. Clear Dark right after
+Default is too bright all around, and after Dark it isn’t. So before you take a screenshot
+of a dark appearance, change to Dark first.
+
+In Clear Light and Clear Dark at 60 points, Icon Composer’s highlights are up to 24 levels
+brighter where they face the light. Neither the Home Screen nor the finished pictures show
+this, so IconKit doesn’t either.
 
 The renderer in macOS 27 has a mode for this look too. It differs from iOS 26.5: its rim
 is weaker, it draws a faint glow on glass that has no highlights, and it limits

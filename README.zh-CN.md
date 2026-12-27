@@ -113,10 +113,10 @@ Image(decorative: photo, scale: 1)
 IconView(icon, appearance: .clearLight, on: .picture(photo, filling: area))
 ```
 
-暗线绘制在视图的 frame 之外，如果要裁剪视图，请预留一些空间。如需关闭暗线，可以使用 `lineAroundGlass`：
+暗线绘制在视图的 frame 之外，如果要裁剪视图，请预留一些空间。主屏幕上的图标有这条暗线，Icon Composer 里的没有。要画成 Icon Composer 里的样子，传入 `highlights`：
 
 ```swift
-IconView(icon, appearance: .clearLight, on: .picture(photo, filling: area), lineAroundGlass: false)
+IconView(icon, appearance: .clearLight, highlights: .iconComposer, on: .picture(photo, filling: area))
 ```
 
 使用系统的玻璃时，传入 `on: .glass`。在 iOS 26 和 macOS 26 之前的系统上，图标会改用纯色背景。
@@ -140,7 +140,15 @@ IconView(icon, light: isTurned ? .degrees(180) : .zero)
 IconView(icon, generation: .ios26)
 ```
 
-在这种样式下，如果没有指定角度，光从左上方照来；高光更宽、更亮，图标里的图层也不会折射背后的内容。放在图片上时，IconKit 的玻璃外圈没有暗线。需要图片时，把它传给 `IconDocument`：
+在这种样式下，高光更宽、更亮，图标里的图层也不会折射背后的内容。放在图片上时，IconKit 的玻璃外圈没有暗线。
+
+光从正上方略偏左的位置照来。主屏幕上的光会跟随 iPhone 转动，这是没有运动数据时的位置。在 Icon Composer 里，光从左上方照来。要使用那种光照，传入 `highlights: .iconComposer`，也可以自己指定角度：
+
+```swift
+IconView(icon, generation: .ios26, highlights: .iconComposer)
+```
+
+需要图片时，把样式传给 `IconDocument`：
 
 ```swift
 let icon = try IconDocument(contentsOf: url, appearance: .dark, generation: .ios26)
@@ -195,7 +203,7 @@ struct SettingsRow: View {
   <img src=".github/images/settings.png" alt="设置列表的浅色和深色效果，每一行前面都有图标" width="720">
 </p>
 
-图标会跟随 App 的浅色或深色模式。如需使用其他外观，可以像显示 `.icon` 文件时一样，将外观传给 `IconView`。图标较小时，符号没有高光，有时会略大一些，与系统图标的处理方式一致。
+图标会跟随 App 的浅色或深色模式。如需使用其他外观，可以像显示 `.icon` 文件时一样，将外观传给 `IconView`。图标较小时，符号没有高光，有时会略大一些，与系统图标的处理方式一致。如需 iOS 26“设置”App 里的样子，传入 `generation: .ios26`，那里的符号在任何尺寸下都有高光。
 
 内置了 15 种颜色：`.red`、`.orange`、`.yellow`、`.green`、`.mint`、`.teal`、`.cyan`、`.blue`、`.indigo`、`.purple`、`.pink`、`.brown`、`.gray`、`.black` 和 `.white`。如需自定义颜色，可以创建一个 `IconColor`，分别设置 Default 和 Dark 下的颜色。在 Dark 外观下，符号会显示为这个颜色，背景变成深色。
 
@@ -322,7 +330,7 @@ node tools/serve.mjs
 ## 限制
 
 - 图标有 iOS 27（macOS 27）和 iOS 26 两种样式，形状固定为 iOS 图标的形状。针对单个平台或从右到左语言的设置会被忽略。
-- 3D 视图、用符号制作的图标和网页版还没有 iOS 26 样式。
+- 3D 视图和网页版还没有 iOS 26 样式。
 - 不支持 SVG 文件中的文字、图案、滤镜和标记（marker），需要先把它们转换成形状。
 - IconKit 的玻璃不能叠加在实时变化的内容上（例如滚动的列表），也不支持旋转的视图。遇到这些情况，请改用系统的玻璃。
 - 网页版不支持 SF Symbols，没有外观之间的过渡，也没有玻璃外圈的暗线。

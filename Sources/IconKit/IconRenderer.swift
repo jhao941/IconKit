@@ -81,11 +81,11 @@ public final class IconRenderer {
     }
 
     /// The icon, `pixels` a side, cut to its shape. `light`: where the light comes from, in radians clockwise from the top; nil: as its
-    /// `generation` has it. `scale`: how many pixels a point has where it is shown. Small icons have other light on their edges; in generation 26
+    /// `generation` has it on the Home Screen, or in Settings for a `SymbolIcon`. `scale`: how many pixels a point has where it is shown. Small icons have other light on their edges; in generation 26
     /// that goes by their size in points (in 27, so far, by their pixels alone).
     /// `tint`: Tinted's colour, its alpha how strong it is. `behind`: what Clear and Tinted lie on.
     public func render(_ doc: IconDocument, pixels: Int, scale: Double = 1, light: Double? = nil, tint: RGBA = Look.tint, behind: Behind = .plate) throws -> CGImage {
-        try draw(doc, nil, try Steps(self, pixels, doc.generation, scale), light ?? doc.generation.light, tint, behind)
+        try draw(doc, nil, try Steps(self, pixels, doc.generation, scale), light ?? doc.light, tint, behind)
     }
 
     /// Makes an icon ready to be drawn again and again, under a turning light or over a moving background.
@@ -97,7 +97,7 @@ public final class IconRenderer {
     }
 
     public func render(_ icon: Prepared, light: Double? = nil, tint: RGBA = Look.tint, behind: Behind = .plate) throws -> CGImage {
-        try draw(icon.document, icon, try Steps(self, icon.pixels, icon.document.generation, icon.scale), light ?? icon.document.generation.light, tint, behind)
+        try draw(icon.document, icon, try Steps(self, icon.pixels, icon.document.generation, icon.scale), light ?? icon.document.light, tint, behind)
     }
 
     /// Gives back the memory kept for the next picture (some 40 MB after one of 512 px).
@@ -115,9 +115,9 @@ public final class IconRenderer {
         if let (a, b) = colors { Artwork.paint(c, a, b, whole, CGPoint(x: 0.5, y: from), CGPoint(x: 0.5, y: to), Double(s.unit), eased: false) }
         return try s.upload(c)
     }
-    /// Generation 26's thin line around the icon, black on a pale background and white on a dark one. nil: it has none.
+    /// The thin line around the icon in generation 26's Settings, black on a pale background and white on a dark one. nil: it has none.
     private func line(_ doc: IconDocument, _ s: Steps) throws -> MTLTexture? {
-        guard doc.generation == .ios26, let light = Self.lightest(doc), light >= Look.oldPaleGround || light < Look.oldDarkGround else { return nil }
+        guard doc.generation == .ios26, doc.isInSettings, let light = Self.lightest(doc), light >= Look.oldPaleGround || light < Look.oldDarkGround else { return nil }
         guard let c = Artwork.canvas(n) else { throw Failure.noMemory }
         let pale = light >= Look.oldPaleGround, tone: CGFloat = pale ? 0 : 1
         c.addPath(outline(s))
@@ -242,11 +242,11 @@ public final class IconRenderer {
     private static func lightest(_ doc: IconDocument) -> Double? {
         doc.appearance.isMono ? nil : doc.background.colors(doc.generation).map { max(Colors.lightness($0.0), Colors.lightness($0.1)) }
     }
-    /// The same in generation 26, which has one kind of highlight. It is weaker on such a background.
+    /// The same in generation 26, which has one kind of highlight. It is another on such a background.
     private static func lightOld(_ g: IconDocument.Group, of doc: IconDocument, _ s: Steps, _ toward: SIMD2<Float>) -> GlassOld? {
         guard g.specular != .off else { return nil }
-        let e = Look.oldEdges(s.points), pale = lightest(doc).map { $0 >= Look.oldPaleGround } ?? false
-        return GlassOld(unit: s.unit, bright: pale ? Float(Look.oldPale) : 1, light: toward, from: Float(e.from), to: Float(e.to), glow: Float(e.glow), facing: Float(e.facing), fall: Float(e.fall))
+        let e = Look.oldEdges(s.points), pale = lightest(doc).map { $0 >= Look.oldPaleGround } ?? false, band = pale && !doc.isInSettings ? e.onPale : e.band
+        return GlassOld(unit: s.unit, bright: pale && doc.isInSettings ? Float(Look.oldPale) : 1, light: toward, from: Float(band.from), to: Float(band.to), glow: Float(band.glow), facing: Float(band.facing), fall: Float(band.fall))
     }
 
     /// The groups laid over each other, from parts at hand (`kept`) or made on the way, one group's at a time; and what is to be seen of the
@@ -293,16 +293,14 @@ public final class IconRenderer {
     private static func toward(_ light: Double) -> SIMD2<Float> { SIMD2(Float(sin(light)), Float(-cos(light))) }
 
     /// Clear and Tinted: that picture on its plate, which is of one colour, or glass over `behind`.
-    private func lay(_ picture: MTLTexture, _ frame: Glasses, _ look: Appearance, _ made: Generation, _ toward: SIMD2<Float>, _ tint: RGBA, over behind: MTLTexture?, to done: MTLTexture, _ s: Steps) throws {
-        let (plate, grey) = Look.plate(look, tint: tint), rim = Look.rim(look, n)
+    private func lay(_ picture: MTLTexture, _ frame: Glasses, _ doc: IconDocument, _ toward: SIMD2<Float>, _ tint: RGBA, over behind: MTLTexture?, to done: MTLTexture, _ s: Steps) throws {
+        let look = doc.appearance, made = doc.generation, (plate, grey) = Look.plate(look, tint: tint), rim = Look.rim(look, n)
         var on = Plate(unit: s.unit, screened: look == .tintedDark ? 1 : 0, light: toward, plate: plate, tint: grey, glass: 0,
                        sharp: Float(rim.sharp), soft: Float(rim.soft), dark: Float(rim.dark), darkReach: Float(rim.darkReach)), glass = picture
         if var soft = behind {
-            if made == .ios26 {   // (all in sRGB)
-                let t = Look.plate(.tintedDark, tint: tint).1, c = Colors.convert(RGBA(Double(t.x), Double(t.y), Double(t.z)), from: Colors.extendedP3, to: Colors.extendedSRGB)
-                on.tint = SIMD3(Float(c.r), Float(c.g), Float(c.b))
+            if made == .ios26 {   // (all in sRGB, though the artwork's tint has the numbers it has in Display P3, as on the Home Screen)
                 var pane = PaneOld(strength: Float(Look.oldPaneBend * s.scale), reach: Float(Look.oldPaneReach * s.scale), corner: Float(Look.oldPaneCorner * Look.cornerRadius) * s.unit,
-                                   kind: look == .clearLight ? 0 : look == .clearDark ? 1 : look == .tintedLight ? 2 : 3, tint: on.tint)
+                                   kind: look == .clearLight ? 0 : look == .clearDark ? 1 : look == .tintedLight ? 2 : 3, tint: Look.oldPaneTint(tint))
                 try s.blur(&soft, Look.oldPaneBlur * s.scale, reach: 3, narrow: (Look.oldPaneSharp, Look.oldPaneCore * s.scale))
                 try s.redraw(&soft) { s.run("paneOld", [$0, frame.shape, frame.field, $1], &pane) }
             } else {
@@ -319,12 +317,12 @@ public final class IconRenderer {
                 on.tint = SIMD3(Float(t.r), Float(t.g), Float(t.b))
             }
         }
-        if made == .ios26 { s.run("finishMonoOld", [picture, frame.shape, frame.field, glass, done], &on, Self.rimOld(s)) } else { s.run("finishMono", [picture, frame.shape, frame.field, glass, done], &on) }
+        if made == .ios26 { s.run("finishMonoOld", [picture, frame.shape, frame.field, glass, done], &on, Self.rimOld(doc, s)) } else { s.run("finishMono", [picture, frame.shape, frame.field, glass, done], &on) }
     }
     /// The icon's rim in generation 26: how far it reaches in, how strong it is all around, facing the light and facing away.
-    private static func rimOld(_ s: Steps) -> [Float] {
-        let e = Look.oldEdges(s.points)
-        return [e.reach, e.all, e.toward, e.away].map { Float($0) }
+    private static func rimOld(_ doc: IconDocument, _ s: Steps) -> [Float] {
+        let e = Look.oldEdges(s.points), dim = [.dark, .clearDark, .tintedDark].contains(doc.appearance)
+        return (dim ? [e.reach, e.inDark.all, e.inDark.toward, e.inDark.away] : [e.reach, e.all, e.toward, e.away]).map { Float($0) }
     }
 
     private func draw(_ doc: IconDocument, _ kept: Prepared?, _ s: Steps, _ light: Double, _ tint: RGBA, _ behind: Behind) throws -> CGImage {
@@ -335,12 +333,12 @@ public final class IconRenderer {
         var space = Colors.extendedSRGB
         if mono {
             switch behind {
-            case .plate: try lay(picture, frame, look, doc.generation, toward, tint, over: nil, to: done, s)
+            case .plate: try lay(picture, frame, doc, toward, tint, over: nil, to: done, s)
             case .picture(let image):
                 guard let c = Artwork.canvas(n) else { throw Failure.noMemory }
                 c.interpolationQuality = .high
                 c.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
-                try lay(picture, frame, look, doc.generation, toward, tint, over: s.upload(c), to: done, s)
+                try lay(picture, frame, doc, toward, tint, over: s.upload(c), to: done, s)
             case .nothing:
                 let (plate, grey) = Look.plate(look, tint: tint)
                 var on = Plate(unit: unit, screened: look == .tintedDark ? 1 : 0, light: toward, plate: plate, tint: grey, glass: 0, sharp: 0, soft: 0, dark: 0, darkReach: 0)
@@ -349,7 +347,7 @@ public final class IconRenderer {
             if case .plate = behind {} else { space = Colors.extendedP3 }
         } else {
             var rim = Rim(unit: unit, light: toward, line: Float(edges.line))
-            if old { s.run("finishOld", [picture, shape, edge, line ?? s.nothing, done], &rim, Self.rimOld(s)) } else { s.run("finish", [picture, shape, edge, done], &rim) }
+            if old { s.run("finishOld", [picture, shape, edge, line ?? s.nothing, done], &rim, Self.rimOld(doc, s)) } else { s.run("finish", [picture, shape, edge, done], &rim) }
         }
         try s.finish()
         let bright = try image(done, space, old ? 1 : 1.2)
@@ -398,10 +396,10 @@ public final class IconRenderer {
 
     /// A Clear or Tinted icon under one light, still without glass, tint and rim. That is all it takes to draw it at another place.
     final class Flat: @unchecked Sendable {   // (nothing in it changes)
-        let appearance: Appearance, generation: Generation, pixels: Int, scale: Double, light: Double, highDynamicRange: Bool
+        let document: IconDocument, pixels: Int, scale: Double, light: Double
         fileprivate let picture: MTLTexture, frame: Glasses
         var size: Int { picture.allocatedSize + frame.all.reduce(0) { $0 + $1.allocatedSize } }
-        fileprivate init(_ d: IconDocument, _ s: Steps, _ light: Double, _ picture: MTLTexture, _ frame: Glasses) { appearance = d.appearance; generation = d.generation; highDynamicRange = d.highDynamicRange; pixels = picture.width; scale = s.scale; self.light = light; self.picture = picture; self.frame = frame }
+        fileprivate init(_ d: IconDocument, _ s: Steps, _ light: Double, _ picture: MTLTexture, _ frame: Glasses) { document = d; pixels = picture.width; scale = s.scale; self.light = light; self.picture = picture; self.frame = frame }
     }
     /// Where on a photo the icon lies, in the photo's pixels: its top left, and how far it is from one of its pixels to the next.
     struct Window { var from: SIMD2<Float>, step: SIMD2<Float> }
@@ -423,14 +421,14 @@ public final class IconRenderer {
     /// Shows the icon on glass over `photo` along with whatever else changes on the screen now. `flat`: it, or its parts, to light it anew.
     /// `screen` is larger than the icon by the line's `reach` on each side.
     func show(_ flat: Flat, _ parts: Prepared?, light: Double, tint: RGBA, over photo: MTLTexture, _ window: Window, line: Outline, on screen: CAMetalDrawable) throws {
-        let s = try Steps(self, flat.pixels, flat.generation, flat.scale), toward = Self.toward(light), picture = try parts.map { try compose($0.document, $0, s, toward).picture } ?? flat.picture
+        let s = try Steps(self, flat.pixels, flat.document.generation, flat.scale), toward = Self.toward(light), picture = try parts.map { try compose($0.document, $0, s, toward).picture } ?? flat.picture
         var window = window
         let behind = try s.texture()
         s.run("window", [photo, behind], &window)
         let done = line.reach > 0 ? try s.texture() : screen.texture
-        try lay(picture, flat.frame, flat.appearance, flat.generation, toward, tint, over: behind, to: done, s)
+        try lay(picture, flat.frame, flat.document, toward, tint, over: behind, to: done, s)
         if line.reach > 0 {
-            let k = Look.lineColor(flat.appearance), side = flat.pixels + 2 * line.reach
+            let k = Look.lineColor(flat.document.appearance), side = flat.pixels + 2 * line.reach
             var around = Line(window: window, light: toward, wide: Float(line.width), strength: Float(line.strength), pad: Int32(line.reach), k: (k[0], k[1], k[2], k[3], k[4], k[5], k[6]))
             s.run("lineAround", [done, flat.frame.field, photo, screen.texture], &around, over: (side, side))
         }

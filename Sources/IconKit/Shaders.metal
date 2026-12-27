@@ -454,7 +454,7 @@ kernel void paneOld(uint2 p [[thread_position_in_grid]], constant PaneOld& u [[b
     float2 middle = float2(shape.get_width(), shape.get_height()) / 2, from = float2(p) + 0.5 - middle, outward = normalize(sign(from) * max(abs(from) - middle + u.corner, 0.0) + 1e-4 * from);
     for (int i = 0; i < 4; i++) {
         float2 o = float2(i & 1, i >> 1) * 0.5 - 0.25; float t = saturate(max(s.depth - dot(o, s.outward), 0.0) / u.reach);
-        c += behind.sample(smooth, float2(p) + 0.5 + o - outward * u.strength * (1 - sqrt(max(1 - (1 - t) * (1 - t), 0.0))));
+        c += behind.sample(smooth, clamp(float2(p) + 0.5 + o - outward * u.strength * (1 - sqrt(max(1 - (1 - t) * (1 - t), 0.0))), 0.5, 2 * middle - 0.5));   // (a small icon bends it beyond its far side)
     }
     float4 here = behind.sample(smooth, float2(p) + 0.5);   // (the outermost pixels are half what lies right behind them)
     c.rgb = mix(c.rgb / max(c.a, 1e-4), here.rgb / max(here.a, 1e-4), 0.5 * saturate((3.5 - s.depth) / 2)); float y = luma(c.rgb); float3 d = c.rgb - y, t = u.tint;
@@ -476,14 +476,15 @@ kernel void paneOld(uint2 p [[thread_position_in_grid]], constant PaneOld& u [[b
 kernel void finishMonoOld(uint2 p [[thread_position_in_grid]], constant Plate& u [[buffer(0)]], constant float* rim [[buffer(1)]], In picture [[texture(0)]], In shape [[texture(1)]], In field [[texture(2)]], In pane [[texture(3)]], Out out [[texture(4)]]) {
     float a = shape.read(p).a, d = around(p, field, a).depth; float4 g = pane.read(p); float3 v = picture.read(p).rgb, c;
     if (u.glass) {
-        float3 b = g.rgb / max(g.a, 1e-4), lit = rimmedOld(v, d, p, shape, u.light, u.unit, rim);
-        c = toCoded(toP3 * toLinear(b * (1 - lit) + (u.screened ? rimmedOld(v * u.tint, d, p, shape, u.light, u.unit, rim) : lit)));
+        float3 b = g.rgb / max(g.a, 1e-4), lit = rimmedOld(v * (u.screened ? u.tint : float3(1)), d, p, shape, u.light, u.unit, rim);
+        c = toCoded(toP3 * toLinear(b * (1 - lit) + lit));   // (each colour lets through what it doesn't fill)
     } else c = rimmedOld((u.plate + (1 - u.plate) * v) * (u.screened ? u.tint : float3(1)), d, p, shape, u.light, u.unit, rim);
     out.write(float4(c * a, a), p);
 }
 kernel void finishBareOld(uint2 p [[thread_position_in_grid]], constant Plate& u [[buffer(0)]], In picture [[texture(0)]], In shape [[texture(1)]], Out out [[texture(2)]]) {
-    float3 v = max(picture.read(p).rgb, 0.0);
-    out.write(float4(v * (u.screened ? u.tint : float3(1)), min(v.x, 1.0)) * shape.read(p).a, p);
+    float3 v = max(picture.read(p).rgb, 0.0); float most = 1;
+    if (u.screened) { most = max(max3(u.tint.r, u.tint.g, u.tint.b), 1e-3); v *= most * toCoded(toP3 * toLinear(u.tint / most)); }   // (written in Display P3)
+    out.write(float4(v, min(picture.read(p).r * most, 1.0)) * shape.read(p).a, p);
 }
 
 // ---- The layers apart, each on a plane of its own, seen from an angle (`IconStack`)

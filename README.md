@@ -142,10 +142,11 @@ IconView(icon, appearance: .clearLight, on: .picture(photo, filling: area))
 ```
 
 The dark line is drawn just outside the view’s frame, so leave a little room if you
-clip the view. To turn it off, use `lineAroundGlass`:
+clip the view. Icons on the Home Screen have it, and icons in Icon Composer don’t. To
+draw the icon as Icon Composer does, pass `highlights`:
 
 ```swift
-IconView(icon, appearance: .clearLight, on: .picture(photo, filling: area), lineAroundGlass: false)
+IconView(icon, appearance: .clearLight, highlights: .iconComposer, on: .picture(photo, filling: area))
 ```
 
 For the system’s glass, use `on: .glass`. In earlier versions than iOS 26 and
@@ -171,10 +172,18 @@ generation:
 IconView(icon, generation: .ios26)
 ```
 
-In that look, the light comes from the top left unless you pass an angle, highlights
-are wider and brighter, and the layers of an icon don’t bend what’s behind them. On a
-picture, IconKit’s glass has no dark line around it. For an image, pass the generation to
-`IconDocument`:
+In that look, highlights are wider and brighter, and the layers of an icon don’t bend
+what’s behind them. On a picture, IconKit’s glass has no dark line around it.
+
+The light comes from a little left of the top. On the Home Screen it follows the iPhone,
+and this is where it is without motion. In Icon Composer, it comes from the top left. To
+get that light, pass `highlights: .iconComposer`, or pass an angle of your own:
+
+```swift
+IconView(icon, generation: .ios26, highlights: .iconComposer)
+```
+
+For an image, pass the generation to `IconDocument`:
 
 ```swift
 let icon = try IconDocument(contentsOf: url, appearance: .dark, generation: .ios26)
@@ -237,6 +246,8 @@ struct SettingsRow: View {
 The icons follow the light or dark appearance of your app. To choose another
 appearance, pass it to `IconView`, as you would for an `.icon` document. In small
 icons, the symbol has no highlights and can be slightly larger, as in the system’s own.
+For icons like those in the Settings app of iOS 26, pass `generation: .ios26`. There the
+symbol has highlights at every size.
 
 There are 15 colors: `.red`, `.orange`, `.yellow`, `.green`, `.mint`, `.teal`, `.cyan`,
 `.blue`, `.indigo`, `.purple`, `.pink`, `.brown`, `.gray`, `.black` and `.white`. To
@@ -395,7 +406,7 @@ For details, see:
 
 - Icons have the look of iOS 27 and macOS 27, or of iOS 26, and the shape of an iOS
   icon. Settings for a single platform or for right-to-left languages are ignored.
-- The 3D view, icons made of a symbol and the web version don’t have the look of iOS 26.
+- The 3D view and the web version don’t have the look of iOS 26.
 - Text, patterns, filters and markers in SVG files aren’t drawn. Convert them
   to shapes first.
 - IconKit’s glass doesn’t work over live content, such as a list that scrolls, or in

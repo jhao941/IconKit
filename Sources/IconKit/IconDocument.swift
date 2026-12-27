@@ -16,8 +16,18 @@ public enum Generation: Int, CaseIterable, Sendable {
     case ios26 = 26
     case ios27 = 27
 
-    /// Where the light comes from if nothing else is said, in radians clockwise from the top: from the top left in iOS 26, from the top since.
-    public var light: Double { self == .ios26 ? -.pi / 4 : 0 }
+    /// Where the light comes from if nothing else is said, in radians clockwise from the top: in iOS 26 from a little left of it on the Home
+    /// Screen, where it follows the iPhone (this is where it is at rest), and from the top left in Icon Composer; since then from the top.
+    public func light(_ h: Highlights = .homeScreen) -> Double { self != .ios26 ? 0 : h == .homeScreen ? -.pi / 10 : -.pi / 4 }
+}
+
+/// Whose light an icon has on its edges. In the look of iOS 26 this is where it comes from (`Generation.light`), in that of iOS 27 whether the
+/// glass below Clear and Tinted has a thin dark line around it.
+public enum Highlights: String, CaseIterable, Sendable {
+    /// As on the Home Screen, with that line.
+    case homeScreen
+    /// As in Icon Composer, without it.
+    case iconComposer
 }
 
 public struct RGBA: Hashable, Sendable {
@@ -110,6 +120,11 @@ public struct IconDocument: Sendable {
     public static let canvas = 1024.0
     public let appearance: Appearance
     public var generation = Generation.ios27
+    /// Whether it is drawn as in Settings and other lists, which show pictures iOS made of the icons. Those of iOS 26 have a thin line around
+    /// pale and dark icons, and highlights on a pale background lie nearer to the edge. (In iOS 27 it makes no difference.)
+    package var isInSettings = false
+    /// Where the light comes from if nothing else is said.
+    var light: Double { generation.light(isInSettings ? .iconComposer : .homeScreen) }
     public var background: Fill
     public var groups: [Group]                          // bottom to top
     /// Whether highlights are brighter than white. If not, `IconRenderer` makes an ordinary 8-bit picture, as the system does of the icons in

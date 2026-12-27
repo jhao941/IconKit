@@ -56,7 +56,8 @@ for path in icons {
             try p.run(); p.waitUntilExit()
         }
         autoreleasepool { do {
-            let doc = try IconDocument(contentsOf: icon, appearance: look, generation: generation), other: CGImage
+            var doc = try IconDocument(contentsOf: icon, appearance: look, generation: generation); let other: CGImage
+            doc.isInSettings = true   // (what the program at --vitro makes are such pictures)
             if layers { other = try IconStack(doc, pixels: size, renderer).render(.flat, size: (size, size), tint: tint) } else {
                 guard let s = CGImageSourceCreateWithURL(kept as CFURL, nil), let system = CGImageSourceCreateImageAtIndex(s, 0, nil) else { print("no system picture: \(name) \(look.rawValue)"); return }
                 other = system

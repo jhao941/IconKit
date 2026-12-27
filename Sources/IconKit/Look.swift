@@ -69,22 +69,31 @@ public enum Look {
     /// How far the light in a layer's glass reaches in from its edge, and how far its glass lets through something else there than further in.
     static let oldGlow = 130.0, oldClearEdge = 27.5
     /// Its light on edges goes by the size the icon is shown at, in points. `reach`: how far the icon's rim reaches in; `all`, `toward` and
-    /// `away`: how strong it is all around, and how much more where it faces the light and where it faces away. `from`, `to`: where the
-    /// highlights in glass begin and end, `glow` and `facing`: how strong they are all around, and how much more facing the light, `fall`:
-    /// how much of that is gone at their end. `line`: the width of the thin line around the icon, in points.
-    struct OldEdges { var reach = 22.0, all = 0.079, toward = 0.584, away = 0.388, from = 6.0, to = 18.0, glow = 0.081, facing = 0.3, fall = 0.79, line = 4.0 / 3 }
+    /// `away`: how strong it is all around, and how much more where it faces the light and where it faces away; `inDark`: these three in Dark,
+    /// Clear Dark and Tinted Dark. `band`, `onPale`: the highlights in glass, and on a pale background.
+    /// In Settings (`IconDocument.isInSettings`) highlights lie in the same place on every background, `oldPale` as strong on a pale one, and
+    /// there is a thin line around the icon, `line` points wide.
+    struct OldEdges {
+        var reach = 22.0, all = 0.079, toward = 0.584, away = 0.388, inDark = (all: 0.049, toward: 0.408, away: 0.251), line = 4.0 / 3
+        var band = OldBand(from: 6, to: 18, glow: 0.081, facing: 0.3, fall: 0.79), onPale = OldBand(from: 6, to: 18, glow: 0.05, facing: 0.186, fall: 0.79)
+    }
+    /// Highlights in glass: where they begin and end, how strong they are all around, how much more facing the light, and how much of that is
+    /// gone at their end.
+    struct OldBand { var from, to, glow, facing, fall: Double }
     static func oldEdges(_ points: Double) -> OldEdges {
         switch points {
         case 128...: OldEdges()
-        case 60...: OldEdges(from: 0, to: 12, glow: 0.0517, facing: 0.18, fall: 0, line: 1)
-        case 25...: OldEdges(reach: 30, all: 0.0595, toward: 0.492, away: 0.295, from: 2, to: 12, glow: 0.0517, facing: 0.2, fall: 0, line: 2.0 / 3)
-        default: OldEdges(reach: 39, all: 0.0395, toward: 0.4, away: 0.256, from: 3.2, to: 13.1, glow: 0.0316, facing: 0.2, fall: 0, line: 2.0 / 3)
+        case 60...: OldEdges(line: 1, band: OldBand(from: 0, to: 12, glow: 0.0517, facing: 0.18, fall: 0), onPale: OldBand(from: 8.2, to: 17.5, glow: 0.06, facing: 0.232, fall: 0.7))
+        case 25...: OldEdges(reach: 30, all: 0.0595, toward: 0.492, away: 0.295, inDark: (0.04, 0.309, 0.202), line: 2.0 / 3,
+                             band: OldBand(from: 2, to: 12, glow: 0.0517, facing: 0.2, fall: 0), onPale: OldBand(from: 9.7, to: 23.4, glow: 0.0326, facing: 0.164, fall: 0.74))
+        default: OldEdges(reach: 39, all: 0.0395, toward: 0.4, away: 0.256, inDark: (0.03, 0.207, 0.154), line: 2.0 / 3,
+                          band: OldBand(from: 3.2, to: 13.1, glow: 0.0316, facing: 0.2, fall: 0), onPale: OldBand(from: 9.8, to: 20.5, glow: 0.023, facing: 0.13, fall: 0.68))
         }
     }
-    /// The highlights' strength on a pale background: one that has a colour this light.
+    /// A background is pale if it has a colour this light.
     static let oldPale = 0.62, oldPaleGround = 0.99
     /// The thin line around the icon: so much black on a pale background, so much white on one whose colours are all darker than that, else none.
-    static let oldBlackLine = 0.12, oldWhiteLine = 0.15, oldDarkGround = 0.2
+    static let oldBlackLine = 0.12, oldWhiteLine = 0.15, oldDarkGround = 0.196
     /// The brightest highlights, where white is 1. (1.896 in the system's pictures of 17 icons.)
     static let oldHeadroom = 1.9
     /// A light on what Clear and Tinted lie on, which fades from this at the top to 0.
@@ -129,6 +138,12 @@ public enum Look {
         case .clearDark: return (grey(0.17), grey(1))
         default: return (grey(0.5), grey(1))
         }
+    }
+
+    /// The tint of the glass in generation 26, weakened by its alpha, in sRGB.
+    static func oldPaneTint(_ t: RGBA) -> SIMD3<Float> {
+        let c = SIMD3(t.r, t.g, t.b), y = 0.2126 * t.r + 0.7152 * t.g + 0.0722 * t.b
+        return SIMD3<Float>(SIMD3(repeating: y) + (c - y) * t.a)
     }
 
     // ---- For ports

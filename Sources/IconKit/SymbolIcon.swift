@@ -86,9 +86,9 @@ public struct IconColor: Hashable, Sendable {
 }
 
 extension IconDocument {
-    /// `points`: the side the icon is shown at. Small ones have a larger symbol, without highlights and less translucent (`Look.symbolSteps`);
-    /// nil: as in a large one.
-    public init(_ icon: SymbolIcon, appearance: Appearance, points: Double? = nil) {
+    /// `points`: the side the icon is shown at. Small ones have a larger symbol, in the look of iOS 27 without highlights and less translucent
+    /// (`Look.symbolSteps`); nil: as in a large one.
+    public init(_ icon: SymbolIcon, appearance: Appearance, generation: Generation = .ios27, points: Double? = nil) {
         let plain = icon.background == .white || icon.background == .black, color: RGBA
         switch appearance {
         case .light: color = icon.color.light
@@ -98,7 +98,8 @@ extension IconDocument {
         var group = Group()
         group.name = icon.symbol
         group.individual = false
-        if let points, points < Look.symbolSteps[2] { group.specular = .off; group.translucency = 0.1 }
+        if generation == .ios26 { group.translucency = 0.1; group.shadowOpacity = 0.2 }   // (whatever its size)
+        else if let points, points < Look.symbolSteps[2] { group.specular = .off; group.translucency = 0.1 }
         if let place = icon.place(points ?? .infinity) {
             var layer = Layer()
             layer.name = icon.symbol
@@ -108,7 +109,9 @@ extension IconDocument {
             group.layers = [layer]
         }
         self.init(appearance: appearance, background: appearance == .dark ? .systemDark : .automaticGradient(icon.background.light), groups: [group])
-        highDynamicRange = false
+        self.generation = generation
+        isInSettings = true
+        highDynamicRange = generation == .ios26
     }
 }
 

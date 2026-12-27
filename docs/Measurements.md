@@ -74,18 +74,19 @@ color that the system uses for its own icons.
 from what `NSImage` draws by more than 0.1 level.
 
 **The look of iOS 26.** This was tested with 189 icons against the renderer of iOS 26.5
-in the simulator. Each cell shows the median, and how many icons are under 2 levels.
+in the simulator, drawn as in Settings, like the renderer’s own pictures. Each cell shows
+the median, and how many icons are under 2 levels.
 
 | Points | Default | Dark | Clear Light | Clear Dark | Tinted Light | Tinted Dark |
 | --- | --- | --- | --- | --- | --- | --- |
-| 512 at 1× | 0.54 / 185 | 0.59 / 186 | 0.72 / 187 | 0.56 / 187 | 0.45 / 187 | 0.30 / 187 |
-| 128 at 2× | 0.62 / 185 | 0.72 / 186 | 0.78 / 187 | 0.68 / 187 | 0.51 / 187 | 0.34 / 187 |
-| 60 at 3× | 0.93 / 179 | 0.82 / 180 | 0.83 / 187 | 0.77 / 183 | 0.57 / 187 | 0.38 / 187 |
-| 40 at 3× | 1.03 / 170 | 0.97 / 178 | 0.94 / 187 | 0.92 / 175 | 0.68 / 187 | 0.45 / 187 |
-| 29 at 3× | 1.24 / 161 | 1.18 / 165 | 1.04 / 185 | 1.07 / 171 | 0.79 / 187 | 0.53 / 187 |
-| 29 at 2× | 1.46 / 147 | 1.55 / 134 | 1.23 / 173 | 1.40 / 149 | 1.00 / 178 | 0.70 / 187 |
-| 20 at 3× | 1.36 / 151 | 1.39 / 145 | 1.23 / 168 | 1.30 / 151 | 0.96 / 180 | 0.61 / 187 |
-| 20 at 2× | 1.69 / 117 | 1.88 / 108 | 1.42 / 150 | 1.65 / 125 | 1.21 / 162 | 0.80 / 182 |
+| 512 at 1× | 0.54 / 185 | 0.56 / 186 | 0.72 / 187 | 0.53 / 187 | 0.45 / 187 | 0.26 / 187 |
+| 128 at 2× | 0.62 / 185 | 0.69 / 186 | 0.78 / 187 | 0.65 / 187 | 0.51 / 187 | 0.30 / 187 |
+| 60 at 3× | 0.93 / 179 | 0.79 / 181 | 0.83 / 187 | 0.74 / 183 | 0.57 / 187 | 0.34 / 187 |
+| 40 at 3× | 1.03 / 170 | 0.94 / 178 | 0.94 / 187 | 0.88 / 179 | 0.68 / 187 | 0.40 / 187 |
+| 29 at 3× | 1.24 / 161 | 1.14 / 168 | 1.04 / 185 | 1.03 / 172 | 0.79 / 187 | 0.48 / 187 |
+| 29 at 2× | 1.46 / 147 | 1.50 / 138 | 1.23 / 173 | 1.35 / 152 | 1.00 / 178 | 0.64 / 187 |
+| 20 at 3× | 1.36 / 151 | 1.34 / 147 | 1.23 / 168 | 1.25 / 152 | 0.96 / 180 | 0.56 / 187 |
+| 20 at 2× | 1.69 / 117 | 1.81 / 113 | 1.42 / 150 | 1.58 / 131 | 1.21 / 162 | 0.72 / 182 |
 
 - At 512 pixels, four icons differ by more than 2 levels. Three have strokes without a
   fill, which iOS 26 fills and IconKit doesn’t, on purpose. They differ by up to 32
@@ -96,9 +97,16 @@ in the simulator. Each cell shows the median, and how many icons are under 2 lev
   and 0.56 at 60 points, and a worst case of 2.0.
 - On IconKit’s glass, `IconView` was compared with the Home Screen of the iOS 26.5
   simulator. Six test icons in Clear Light and Clear Dark differ by 0.2 to 0.5 level in the
-  middle and 0.6 to 1.5 levels where the glass bends the picture. The rim couldn’t be
-  compared there, because the simulator’s Home Screen has no light from a direction. It was
-  compared with the renderer’s.
+  middle and 0.6 to 1.5 levels where the glass bends the picture. The simulator’s Home
+  Screen doesn’t light its icons from a direction, so this leaves out the rim’s light.
+- To compare that too, the system’s own icon layer was shown on the system’s icon glass
+  in a test app. Without a directed light it looks like the Home Screen, mostly within
+  0.7 level. With light from −18°, −45° and 100°, 20 icons of 64 points in Clear Light,
+  Clear Dark and Tinted Light have a median of 0.5 to 0.7 level inside and 0.9 to 1.0 at
+  the edge, and a worst case of 1.5 and 5. At 24, 40 and 120 points, two test icons
+  differ by up to 0.6 inside and 1.6 at the edge. Tinted Dark is left out: in the test
+  app the artwork took the tint’s sRGB numbers, unlike on the Home Screen, so it differs
+  by about 1.6 inside.
 - In six places over a busy picture, the same glass differs by 0.3 to 2.6 levels, and by 0.4
   to 4 levels within 4 points of the edge. This leaves out colors that are too vivid for the
   simulator’s sRGB pictures, which are nearly all of them in Clear Dark in one place.
@@ -107,8 +115,32 @@ in the simulator. Each cell shows the median, and how many icons are under 2 lev
   12 and 6 levels on plain colors.
 - In 17 icons compared with their values above white, the brightest point is within 0.03
   of the system’s, where white is 1, and within 0.01 in 94 of the 102 pictures.
-- Which tint the Home Screen gives its glass for a tinted icon isn’t known. IconKit uses
-  the same tint for the glass and the artwork.
+- A virtual iPhone with iOS 26.6.2 lights the icons on its Home Screen, from −18°. In
+  Default and Dark, 19 icons of 64 points were compared there, and 12 of them in the other
+  appearances. Most are test icons. This is the difference in levels, from the lowest to the
+  highest:
+
+  | | Default | Dark | Clear Light | Clear Dark | Tinted Light | Tinted Dark |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Inside | 0.0–1.0 | 0.0–1.5 | 0.2–0.6 | 0.3–0.8 | 0.2–1.2 | 0.3–0.7 |
+  | At the edge | 0.5–1.0 | 0.5–0.9 | 1.0–1.7 | 1.0–2.0 | 1.2–2.0 | 0.9–1.7 |
+
+  Tinted Dark leaves out icons without any effects, which differ by up to 2.7 inside (see
+  “The tint in Tinted Dark” in [Development](Development.md#the-look-of-ios-26)). The tint
+  isn’t known there, so it was worked out from one of the pictures.
+- These pictures were taken when the Home Screen had no light left over from another
+  appearance (see [Development](Development.md#the-look-of-ios-26)). In Clear Dark right
+  after Default, the edge differs by 1.7 to 3.1 levels.
+- In Icon Composer’s pictures, the highlights of a gray disk on white differ by 0.6 to 1.8
+  levels at 29 to 80 points.
+- In the Settings app of the same iPhone, two test icons in Dark differ by up to 2 levels at
+  the edge.
+- Icons made of a symbol were compared with those that iOS 26.5 makes, with the symbols of
+  that version. Of 79 symbols, half are within 5% of the system’s size and nine out of ten
+  within 12%. For seven symbols of nearly the same size, at 16 to 128 points and in Default,
+  Dark, Clear Light and Clear Dark, the average is 1.2 to 3.5 levels. Most of that is
+  from the size of the symbol: with only a minus sign on it, an icon differs by 0.6 to 1.3.
+- None of this was compared with a physical iPhone.
 
 ### Known differences
 

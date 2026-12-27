@@ -110,15 +110,15 @@ struct PaneScene: Equatable {
 
     private func draw() {
         guard let scene, let flat = icon?.flat, let photo = photo?.texture, let hand = PaneStore.shared.hand(flat.pixels) else { return }
-        let line = IconRenderer.Outline(width: scene.line * Double(flat.pixels), strength: flat.generation == .ios26 ? 0 : scene.strength)   // (iOS 26 has none)
+        let line = IconRenderer.Outline(width: scene.line * Double(flat.pixels), strength: flat.document.generation == .ios26 ? 0 : scene.strength)   // (iOS 26 has none)
         let side = flat.pixels + 2 * line.reach, size = CGSize(width: side, height: side)
         if metal.device == nil { metal.device = hand.device }
         if metal.drawableSize != size { metal.drawableSize = size }
         if reach != Double(line.reach) / Double(flat.pixels) { reach = Double(line.reach) / Double(flat.pixels); fit() }
         if #available(iOS 26, macOS 26, *) {
-            let range: CALayer.DynamicRange = !flat.highDynamicRange ? .standard : scene.range == .high ? .high : scene.range == .constrainedHigh ? .constrainedHigh : .standard
+            let range: CALayer.DynamicRange = !flat.document.highDynamicRange ? .standard : scene.range == .high ? .high : scene.range == .constrainedHigh ? .constrainedHigh : .standard
             if metal.preferredDynamicRange != range { metal.preferredDynamicRange = range }
-            let brightest = flat.generation == .ios26 ? Look.oldHeadroom : 1.2
+            let brightest = flat.document.generation == .ios26 ? Look.oldHeadroom : 1.2
             if metal.contentsHeadroom != brightest { metal.contentsHeadroom = brightest }
         }
         guard let screen = metal.nextDrawable() else { return }
