@@ -20,13 +20,14 @@ public struct IconStackView: View, Animatable {
     @Environment(\.colorScheme) private var scheme
 
     /// `appearance`: nil follows the app, Default or Dark. `generation`: the look of iOS 26 or the one since. `matching`: whether the light comes
-    /// from where it does on the Home Screen or in Icon Composer, which only differ in the look of iOS 26. `tint`: Tinted's colour, its opacity how
-    /// strong it is. `light`: where the light comes from, clockwise from the top; nil: as that look has it there. `stage`: what lies behind it all;
-    /// not see-through. `rimOnLayers`: whether every layer that reaches the icon's edge has its bright rim while they are apart; if not only the
-    /// background has it, and it fades in over the others as they come to lie on each other. `glassThroughGlass`: whether a glass shows another one
-    /// behind it in its group while they are apart, its edges, its light and what it bends; if not it hides them, as it does in the flat icon.
-    public init(_ icon: URL, camera: IconStack.Camera = .init(), appearance: Appearance? = nil, generation: Generation = .ios27, matching place: IconPlace = .homeScreen, tint: Color? = nil, light: Angle? = nil, stage: Color = Color(.sRGB, white: 0.36), rimOnLayers: Bool = true, glassThroughGlass: Bool = true) {
-        self.init(.file(icon, generation), camera, appearance, tint, light ?? .radians(generation.light(place)), stage, rimOnLayers, glassThroughGlass)
+    /// from where it does on the Home Screen or in Icon Composer, which only differ in the look of iOS 26. `fillsShapes`: as in `IconView`. `tint`:
+    /// Tinted's colour, its opacity how strong it is. `light`: where the light comes from, clockwise from the top; nil: as that look has it there.
+    /// `stage`: what lies behind it all; not see-through. `rimOnLayers`: whether every layer that reaches the icon's edge has its bright rim while
+    /// they are apart; if not only the background has it, and it fades in over the others as they come to lie on each other. `glassThroughGlass`:
+    /// whether a glass shows another one behind it in its group while they are apart, its edges, its light and what it bends; if not it hides them,
+    /// as it does in the flat icon.
+    public init(_ icon: URL, camera: IconStack.Camera = .init(), appearance: Appearance? = nil, generation: Generation = .ios27, matching place: IconPlace = .homeScreen, fillsShapes: Bool = false, tint: Color? = nil, light: Angle? = nil, stage: Color = Color(.sRGB, white: 0.36), rimOnLayers: Bool = true, glassThroughGlass: Bool = true) {
+        self.init(.file(icon, generation, fillsShapes: fillsShapes && generation == .ios26), camera, appearance, tint, light ?? .radians(generation.light(place)), stage, rimOnLayers, glassThroughGlass)
     }
     /// An SF Symbol on a colour, as in Settings, whose light it always has. (Here its highlights are brighter than white.)
     public init(_ icon: SymbolIcon, camera: IconStack.Camera = .init(), appearance: Appearance? = nil, generation: Generation = .ios27, tint: Color? = nil, light: Angle? = nil, stage: Color = Color(.sRGB, white: 0.36), rimOnLayers: Bool = true, glassThroughGlass: Bool = true) {

@@ -220,8 +220,16 @@ point:
 let image = try renderer.render(icon, pixels: 120, scale: 3)   // 40 points
 ```
 
-One thing is different on purpose. iOS 26 fills some strokes and transparent shapes
-in SVG files that shouldn’t be filled. IconKit draws them as they are in the file.
+One thing is different on purpose. iOS 26 fills every shape in an SVG file, even strokes
+without a fill and shapes that can’t be seen. Most icons look the same, but in a few a
+line turns into a solid shape, or a box appears. IconKit draws SVG files as they are. To
+fill the shapes as iOS 26 does, pass `fillsShapes`:
+
+```swift
+IconView(icon, generation: .ios26, fillsShapes: true)
+```
+
+`IconStackView` and `IconDocument` take it too. It does nothing in the look of iOS 27.
 
 ### Make icons for your settings
 
@@ -389,6 +397,9 @@ icons depends on their size in points, tell the renderer how many pixels a point
 const old = await read(await IconFile.at('icons/Sunset.icon'), 'default', { generation: 26 })
 const drawn = renderer.render(old, canvas.width, { scale: devicePixelRatio })
 ```
+
+To fill the shapes in SVG files as iOS 26 does, also pass `fillsShapes: true` when you read
+the icon.
 
 For what is different in that look, see [Use the look of iOS 26](#use-the-look-of-ios-26).
 

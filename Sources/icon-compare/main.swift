@@ -1,7 +1,7 @@
-// icon-compare [--appearance default,dark,clear-light,clear-dark,tinted-light,tinted-dark] [--size 512] [--vitro path] [--out folder] [--behind picture] [--tint r,g,b,a] [--layers] [--generation 26 [--scale 3]] icon…
+// icon-compare [--appearance default,dark,clear-light,clear-dark,tinted-light,tinted-dark] [--size 512] [--vitro path] [--out folder] [--behind picture] [--tint r,g,b,a] [--layers] [--generation 26 [--scale 3] [--fills]] icon…
 // Draws each icon, has the system's renderer draw it too (`vitro render`, kept in the folder), and prints how far apart
 // they are (with --behind or --tint the system's pictures have to be in the folder already): the mean over the icon in levels of 255 in Display P3, largest first, with what the icon uses that isn't drawn yet.
-// --layers: compares the layers of an `IconStack` laid on each other with the flat icon instead, both on grey.
+// --layers: compares the layers of an `IconStack` laid on each other with the flat icon instead, both on grey. --fills: with every shape in SVG files filled, as iOS 26 has it.
 // (The program at --vitro has to write 16-bit pictures. The 8-bit ones ImageIO makes of the system's are some 2 % too dark under about
 // 150 px and a level noisy above, more than what is measured here.)
 import Foundation
@@ -10,8 +10,8 @@ import ImageIO
 import UniformTypeIdentifiers
 
 var icons: [String] = [], options = ["--appearance": "default,dark", "--size": "512", "--out": "out", "--behind": "", "--tint": "", "--generation": "27", "--scale": "1", "--vitro": "/Applications/Vitro.app/Contents/MacOS/Vitro"]
-var rest = Array(CommandLine.arguments.dropFirst()), layers = false
-while !rest.isEmpty { let a = rest.removeFirst(); if a == "--layers" { layers = true } else if options[a] != nil, !rest.isEmpty { options[a] = rest.removeFirst() } else { icons.append(a) } }
+var rest = Array(CommandLine.arguments.dropFirst()), layers = false, fills = false
+while !rest.isEmpty { let a = rest.removeFirst(); if a == "--layers" { layers = true } else if a == "--fills" { fills = true } else if options[a] != nil, !rest.isEmpty { options[a] = rest.removeFirst() } else { icons.append(a) } }
 let size = Int(options["--size"]!) ?? 512, out = URL(fileURLWithPath: options["--out"]!)
 let space = CGColorSpace(name: CGColorSpace.extendedDisplayP3)!
 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
@@ -56,7 +56,7 @@ for path in icons {
             try p.run(); p.waitUntilExit()
         }
         autoreleasepool { do {
-            var doc = try IconDocument(contentsOf: icon, appearance: look, generation: generation); let other: CGImage
+            var doc = try IconDocument(contentsOf: icon, appearance: look, generation: generation, fillsShapes: fills); let other: CGImage
             doc.isInSettings = true; doc.place = .iconComposer   // (what the program at --vitro makes are such pictures, and such glass)
             if layers { other = try IconStack(doc, pixels: size, renderer).render(.flat, size: (size, size), tint: tint) } else {
                 guard let s = CGImageSourceCreateWithURL(kept as CFURL, nil), let system = CGImageSourceCreateImageAtIndex(s, 0, nil) else { print("no system picture: \(name) \(look.rawValue)"); return }

@@ -3,16 +3,30 @@ import SwiftUI
 
 /// The look that all pages draw their icons in.
 struct LookSection: View {
+    /// Whether the page shows `.icon` files.
+    var hasFiles = true
     @AppStorage(.look) private var look = Generation.ios27
+    @AppStorage(.fillsShapes) private var fillsShapes = false
+
+    private var canFill: Bool { hasFiles && look == .ios26 }
 
     var body: some View {
-        Section("Look") {
+        Section {
             Picker("Look", selection: $look) {
                 Text("iOS 27").tag(Generation.ios27)
                 Text("iOS 26").tag(Generation.ios26)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            if canFill {
+                Toggle("Fill All Shapes", isOn: $fillsShapes)
+            }
+        } header: {
+            Text("Look")
+        } footer: {
+            if canFill {
+                Text("iOS 26 also fills the shapes in SVG files that have no fill. This changes only a few icons.")
+            }
         }
     }
 }
@@ -20,12 +34,15 @@ struct LookSection: View {
 extension String {
     /// Where the app keeps the look.
     static let look = "look"
+    /// Where it keeps whether all shapes are filled in the look of iOS 26.
+    static let fillsShapes = "fillsShapes"
 }
 
 /// The icons of the library, and a button to open another.
 struct IconSection: View {
     @Environment(IconLibrary.self) private var library
     @AppStorage(.look) private var look = Generation.ios27
+    @AppStorage(.fillsShapes) private var fillsShapes = false
     @State private var isOpening = false
 
     var body: some View {
@@ -35,7 +52,7 @@ struct IconSection: View {
                     Choice(Text(verbatim: icon.name), isSelected: icon == library.selection) {
                         library.selection = icon
                     } picture: {
-                        IconView(icon.url, generation: look)
+                        IconView(icon.url, generation: look, fillsShapes: fillsShapes)
                     }
                 }
                 Choice(Text("Open…"), isSelected: false) {

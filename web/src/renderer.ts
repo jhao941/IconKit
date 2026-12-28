@@ -7,6 +7,7 @@ import type { Picture } from './picture.js'
 import { Raster } from './raster.js'
 import { kernels, shaders } from './shaders.js'
 import { passes, taps } from './resample.js'
+import { Filled } from './svg.js'
 
 export interface Options {
   /** Where the light comes from, in radians clockwise from the top. If not said: as the document's look has it (`restLight`). */
@@ -237,7 +238,7 @@ export class IconRenderer {
   artwork(l: Layer, g: Group, mono: boolean, s: Steps, generation: Generation): Artwork | undefined {
     const p = l.picture
     if (!p) return
-    const { n, unit } = s, frame = frameOf(p, l, g), extent = extentOf(p, frame), page = scaled(frame, unit), some = colors(l.fill, generation)
+    const { n, unit } = s, frame = frameOf(p, l, g), extent = extentOf(p, frame, l), page = scaled(frame, unit), some = colors(l.fill, generation), filled = l.fillsShapes && p.vector !== undefined
     const beyond = [-page.y, page.x + page.width - n, page.y + page.height - n, -page.x]
     // Whether the glass ends at the canvas's top, right, bottom and left, and how many pixels beyond it; -1: it goes on there. (An SVG's page counts
     // as an edge in icons under 256 px, half a pixel out where it ends with the canvas, up to a third of a pixel beyond. A bitmap's doesn't.)
@@ -250,8 +251,8 @@ export class IconRenderer {
       return to
     }
     // (To a layer with a fill of its own an SVG is only a shape: its opacities don't count. In the look of iOS 26 one becomes gray only once it is drawn.)
-    const draw = (reading: 'own' | 'gray' | 'shape') => { const c = Raster.empty(n); p.vector!.draw(c, page, reading); return s.upload(c) }
-    const from = p.vector ? draw(some ? 'shape' : mono && generation !== 26 ? 'gray' : 'own') : this.place(p.bitmap!, page, s, p.wide)
+    const draw = (reading: 'own' | 'gray' | 'shape' | Filled) => { const c = Raster.empty(n); p.vector!.draw(c, page, reading); if (reading instanceof Filled) reading.cut(c); return s.upload(c) }, solid = () => draw(filled ? new Filled(unit) : 'shape')
+    const from = p.vector ? some ? solid() : draw(mono && generation !== 26 ? 'gray' : 'own') : this.place(p.bitmap!, page, s, p.wide)
     if (some) {
       const [a, b] = mono ? [gray(some[0]), gray(some[1])] : some, [top, bottom] = span(l.fill, generation), axis = l.fill.kind === 'gradient' ? l.fill : { start: { x: 0.5, y: top }, stop: { x: 0.5, y: bottom } }
       const point = (q: Point) => [(extent.x + q.x * extent.width) * unit, (extent.y + q.y * extent.height) * unit], line = [...point(axis.start), ...point(axis.stop)], within = p.vector ? inExtent : everywhere
@@ -260,7 +261,7 @@ export class IconRenderer {
     }
     const art = p.vector && cuts(frame) ? dress(from, inFrame, everywhere) : from
     // (Its colors aren't cut, but the glass is.)
-    const shape = !l.glass ? art : p.vector?.partlyClear ? dress(draw('shape'), inFrame, inExtent) : cuts(extent) ? dress(art, everywhere, inExtent) : art
+    const shape = !l.glass ? art : filled || p.vector?.partlyClear ? dress(solid(), inFrame, inExtent) : cuts(extent) ? dress(art, everywhere, inExtent) : art
     return { art, shape, caster: art, extent, ends }
   }
 
@@ -355,8 +356,8 @@ export function frameOf(p: Picture, l: Layer, g: Group): Rect {
   const scale = l.scale * g.scale, x = canvas / 2 + l.offset.x * g.scale + g.offset.x, y = canvas / 2 + l.offset.y * g.scale + g.offset.y
   return { x: x - p.width * scale / 2, y: y - p.height * scale / 2, width: p.width * scale, height: p.height * scale }
 }
-export function extentOf(p: Picture, f: Rect): Rect {
-  const d = p.vector ? p.drawn : null
+export function extentOf(p: Picture, f: Rect, l: Layer): Rect {
+  const d = p.vector ? p.drawn(l.fillsShapes) : null
   return d ? { x: f.x + d.x * f.width, y: f.y + d.y * f.height, width: d.width * f.width, height: d.height * f.height } : f
 }
 

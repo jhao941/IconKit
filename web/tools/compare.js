@@ -10,7 +10,7 @@ let behind, stack, stackOf
 /** A row of index.json: how far off it is, in levels of 255 in Display P3, cut at 0 and 1 (or `most`), over the icon (layers apart: over all that isn't the stage); and three pictures side by side if asked for. */
 export async function compare(row, picture, most = 1) {
   const raw = await new Response((await fetch('/pictures/' + row.file)).body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(), b = new Float16Array(raw), n = row.width
-  const doc = await read(await file(row.icon), row.appearance, { generation: row.generation, matching: row.matching === 'iconComposer' ? 'icon-composer' : 'home-screen' }), start = performance.now()
+  const doc = await read(await file(row.icon), row.appearance, { generation: row.generation, matching: row.matching === 'iconComposer' ? 'icon-composer' : 'home-screen', fillsShapes: row.fillsShapes }), start = performance.now()
   if (row.behind === 'picture') behind ??= await createImageBitmap(await (await fetch('/pictures/behind.png')).blob())
   const apart = row.kind === 'apart'
   if (apart && stackOf !== row.icon + row.appearance) { stack?.destroy(); stackOf = undefined; stack = await IconStack.make(renderer, doc, row.layers); stackOf = row.icon + row.appearance }

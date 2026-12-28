@@ -15,7 +15,7 @@ struct SymbolPage: View {
         DemoPage {
             SymbolStage(icon: icon(symbol), look: look, style: $style)
         } controls: {
-            LookSection()
+            LookSection(hasFiles: false)
             Section("Symbol") {
                 SymbolField(symbol: $symbol)
                 SymbolGrid(selection: $symbol, look: look, icon: icon)

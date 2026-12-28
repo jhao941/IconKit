@@ -7,11 +7,35 @@ import { type Node, parseXML } from './xml.js'
 
 /**
  * Which opacities and colors count. `own`: all. `gray`: as `own`, with the grays Clear and Tinted turn a gradient's stops into. `shape`:
- * whatever can be seen is opaque. A `Reach`: shapes at opacity 0 as well; it takes note of how far they reach.
+ * whatever can be seen is opaque. `Filled`: what iOS 26 takes for the shape. A `Reach`: shapes at opacity 0 as well; it takes note of how far
+ * they reach.
  */
-export type Reading = 'own' | 'gray' | 'shape' | Reach
-/** The box around everything drawn, in pixels. */
-export class Reach { readonly box = new Box() }
+export type Reading = 'own' | 'gray' | 'shape' | Filled | Reach
+/** The box around everything drawn, in pixels. `fills`: with the shapes that have no fill. */
+export class Reach {
+  readonly box = new Box()
+  readonly fills: boolean
+  constructor(fills = false) { this.fills = fills }
+}
+/**
+ * Every outline filled, whether that can be seen or not, with its stroke. Only a group at opacity 0 doesn't count, and pictures keep their
+ * opacity. It takes note of how far that goes (`whole`) and how far iOS thinks it does (`box`), where it cuts it off: iOS takes the strokes of
+ * paths, lines and polygons for as wide on the canvas as in the file, however large the layer is. `unit`: how many pixels a unit of the canvas has.
+ */
+export class Filled {
+  readonly box = new Box()
+  readonly whole = new Box()
+  readonly unit: number
+  constructor(unit: number) { this.unit = unit }
+  /** Empties what lies beyond the box, on the sides where there is anything. */
+  cut(on: Raster) {
+    const { box: b, whole: w } = this, c = new Box()
+    if (b.empty) return
+    c.left = b.left - w.left > 0.01 ? b.left : -Infinity; c.top = b.top - w.top > 0.01 ? b.top : -Infinity
+    c.right = w.right - b.right > 0.01 ? b.right : Infinity; c.bottom = w.bottom - b.bottom > 0.01 ? b.bottom : Infinity
+    if (c.left > -Infinity || c.top > -Infinity || c.right < Infinity || c.bottom < Infinity) on.crop(c)
+  }
+}
 
 /** How the system covers a pixel a rectangle's edge runs through. */
 export const curve = (a: number) => { const x = Math.min(Math.max(a, 0), 1); return x * x * (3 - 2 * x) }
@@ -68,7 +92,7 @@ export class SVG {
 
   private element(e: Element, above: Style, on: Raster, reading: Reading, depth: number) {
     if (depth >= 64 || !seen.has(e.name)) return
-    const s = e.style(above), clip = this.target(e.own.get('clip-path')), mask = this.target(e.own.get('mask')), own = opacity(e.number('opacity') ?? 1, reading), masked = mask?.name === 'mask'
+    const s = e.style(above), clip = this.target(e.own.get('clip-path')), mask = this.target(e.own.get('mask')), own = reading instanceof Filled && !solid.has(e.name) ? 1 : opacity(e.number('opacity') ?? 1, reading instanceof Filled && e.name === 'image' ? 'own' : reading), masked = mask?.name === 'mask'
     if (!(own > 0)) return
     if (clip) on = this.clip(on, clip, e)
     if (e.transform) on = on.by(e.transform)
@@ -87,8 +111,14 @@ export class SVG {
       const t = this.target(e.link)
       if (t?.name === 'symbol') this.inner(t, e, s, place(), reading, depth); else if (t) this.element(t, s, place(), reading, depth + 1)
     } else if (e.name === 'svg') this.inner(e, e, s, place(), reading, depth)
-    else if (e.name === 'image') this.picture(e, on)
+    else if (e.name === 'image') this.picture(e, on, reading)
     else {
+      if (e.path && reading instanceof Filled) {
+        const lined = s.pen.width > 0 && s.stroke.kind !== 'none', there = e.path.by(on.m), whole = there.box
+        if (lined) whole.join(e.path.penBox(s.pen, on.m))
+        reading.whole.join(whole)
+        reading.box.join(lined && unscaled.has(e.name) ? there.box.join(there.penBox({ ...s.pen, width: s.pen.width * reading.unit })) : whole)
+      }
       if (e.path) this.shape(e.name === 'rect' || e.path.isRect ? firm(e.path, on, reading) : e.path, s, on, reading)
       for (const child of e.children) this.element(child, s, on, reading, depth + 1)
     }
@@ -104,7 +134,12 @@ export class SVG {
   }
 
   private shape(path: Path, s: Style, on: Raster, reading: Reading) {
-    this.paint(s.fill, opacity(s.fillOpacity, reading), path, undefined, s, on, reading)
+    if (reading instanceof Filled) {
+      on.fill(path, solidInk, s.evenOdd)
+      if (s.pen.width > 0 && s.stroke.kind !== 'none') on.stroke(path, s.pen, s.dash, s.dashPhase, solidInk)
+      return
+    }
+    this.paint(reading instanceof Reach && reading.fills && s.fill.kind === 'none' ? { kind: 'color', color: rgba(0, 0, 0) } : s.fill, opacity(s.fillOpacity, reading), path, undefined, s, on, reading)
     if (s.pen.width > 0 && s.stroke.kind !== 'none') this.paint(s.stroke, opacity(s.strokeOpacity, reading), path, s.pen, s, on, reading)
   }
 
@@ -132,11 +167,12 @@ export class SVG {
     pour([color.r * a, color.g * a, color.b * a, a])
   }
 
-  private picture(e: Element, on: Raster) {
+  private picture(e: Element, on: Raster, reading: Reading) {
     const i = e.picture
     if (!i) return
     const place = { x: e.length('x', this.width) ?? 0, y: e.length('y', this.height) ?? 0, width: e.length('width', this.width) ?? i.width, height: e.length('height', this.height) ?? i.height }
     const all = { x: 0, y: 0, width: i.width, height: i.height }, m = then(fit(all, place, e.own.get('preserveAspectRatio')), on.m)
+    if (reading instanceof Filled) { const b = Box.of(place).by(on.m); reading.whole.join(b); reading.box.join(b) }
     on.clip(rectangle(place)).by(fit(all, place, e.own.get('preserveAspectRatio'))).fill(rectangle(all), sampled(i, m, on.width, on.height))
   }
 
@@ -168,7 +204,7 @@ export class SVG {
       k = k.clip(rectangle({ x: side('x', b.width, b.x, -0.1), y: side('y', b.height, b.y, -0.1), width: side('width', b.width, 0, 1.2), height: side('height', b.height, 0, 1.2) }))
     }
     if (m.own.get('maskContentUnits') === 'objectBoundingBox' && extent) k = k.by([extent.width, 0, 0, extent.height, extent.left, extent.top])
-    for (const child of m.children) this.element(child, m.style(plain), k, reading === 'gray' ? 'own' : reading, depth + 1)
+    for (const child of m.children) this.element(child, m.style(plain), k, reading === 'gray' ? 'own' : reading instanceof Filled ? 'shape' : reading, depth + 1)
     const p = made.data
     layer.keep(i => { const a = p[i + 3]!; return a > 0 ? Math.min(Math.max(coded(0.2225 * light(p[i]! / a) + 0.7169 * light(p[i + 1]! / a) + 0.0606 * light(p[i + 2]! / a)), 0), 1) * a : 0 })
     made.done()
@@ -199,7 +235,7 @@ export class SVG {
    * Generic RGB. In Clear and Tinted each is the gray as bright as its light (an SVG's other colors aren't).
    */
   private stops(chain: Element[], opaque: number, reading: Reading): Stop[] {
-    const whole = reading === 'shape' || reading instanceof Reach, from = chain.find(e => e.children.some(c => c.name === 'stop')), stops: Stop[] = []
+    const whole = reading !== 'own' && reading !== 'gray', from = chain.find(e => e.children.some(c => c.name === 'stop')), stops: Stop[] = []
     for (const e of from?.children ?? []) if (e.name === 'stop') {
       let color = cutToGeneric(parseColor(e.own.get('stop-color') ?? 'black', rgba(0, 0, 0)) ?? rgba(0, 0, 0))
       if (reading === 'gray') { const v = coded(0.2126 * light(color.r) + 0.7152 * light(color.g) + 0.0722 * light(color.b)); color = rgba(v, v, v) }
@@ -240,7 +276,12 @@ function firm(path: Path, on: Raster, reading: Reading): Path {
 }
 
 const seen = new Set(['g', 'svg', 'use', 'image', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon'])
-const opacity = (v: number, r: Reading) => r === 'own' || r === 'gray' ? Math.min(Math.max(v, 0), 1) : r === 'shape' ? (v > 0 ? 1 : 0) : 1
+/** Those whose own opacity counts in `Filled`. */
+const solid = new Set(['g', 'svg', 'image'])
+/** Those whose strokes iOS 26 doesn't scale there. */
+const unscaled = new Set(['path', 'line', 'polyline', 'polygon'])
+const solidInk: Ink = [0, 0, 0, 1]
+const opacity = (v: number, r: Reading) => r === 'own' || r === 'gray' ? Math.min(Math.max(v, 0), 1) : r instanceof Reach ? 1 : v > 0 ? 1 : 0
 
 interface Stop { offset: number; color: RGBA; opacity: number }
 /** Where a gradient lies. A radial one has an `outer` radius. */

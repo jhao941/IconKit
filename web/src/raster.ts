@@ -75,6 +75,12 @@ export class Raster {
   /** Only as much of this as `alpha` says. */
   keep(alpha: (i: number) => number) { const a = this.data; for (let i = 0; i < a.length; i += 4) if (a[i + 3]! > 0) { const k = alpha(i); a[i]! *= k; a[i + 1]! *= k; a[i + 2]! *= k; a[i + 3]! *= k } }
 
+  /** Only what lies in a box, whose edges may run through pixels. */
+  crop(b: Box) {
+    const a = this.data, w = this.width, cover = (i: number, from: number, to: number) => Math.min(Math.max(Math.min(i + 1, to) - Math.max(i, from), 0), 1), across = Array.from({ length: w }, (_, x) => cover(x, b.left, b.right))
+    for (let y = 0, i = 0; y < this.height; y++) for (let x = 0, down = cover(y, b.top, b.bottom); x < w; x++, i += 4) { const k = across[x]! * down; if (k < 1) { a[i]! *= k; a[i + 1]! *= k; a[i + 2]! *= k; a[i + 3]! *= k } }
+  }
+
   private pour(c: Cover | undefined, ink: Ink) {
     if (!c) return
     const a = this.data, w = this.width, d = c.data, mask = this.mask, own = typeof ink === 'function' ? new Float32Array(4) : Float32Array.from(ink), vary = typeof ink === 'function' ? ink : undefined

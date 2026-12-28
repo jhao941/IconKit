@@ -64,6 +64,8 @@ export interface Layer {
   name: string; image?: string; picture?: Picture
   visible: boolean; opacity: number; blend: number; fill: Fill; glass: boolean
   offset: Point; scale: number                                // from the canvas's middle, y down
+  /** Whether every shape in its SVG counts as filled. */
+  fillsShapes: boolean
   /** The keys with a value for Dark. */
   ownDark: Set<string>
 }
@@ -128,7 +130,7 @@ function layer(o: Json, a: string): Layer {
   const v = new Values(o, a), image = v.get('image-name'), f = v.get('fill')
   return {
     name: String(o['name'] ?? image ?? ''), ...(typeof image === 'string' ? { image } : {}),
-    visible: !v.truth('hidden'), opacity: v.number('opacity') ?? 1, blend: v.blend, fill: f === undefined ? { kind: 'artwork' } : fill(f), glass: v.truth('glass') ?? true, ...v.place, ownDark: v.ownDark,
+    visible: !v.truth('hidden'), opacity: v.number('opacity') ?? 1, blend: v.blend, fill: f === undefined ? { kind: 'artwork' } : fill(f), glass: v.truth('glass') ?? true, ...v.place, fillsShapes: false, ownDark: v.ownDark,
   }
 }
 
@@ -144,12 +146,20 @@ function group(o: Json, a: string): Group {
   }
 }
 
-/** The document of a .icon in one appearance, with the pictures it needs. `generation`: the look of iOS 26 or 27 (if not said); `matching`: the icons on the Home Screen (if not said) or in Icon Composer. */
-export async function read(file: IconFile, appearance: Appearance, { generation = 27, matching = 'home-screen' }: { generation?: Generation; matching?: IconPlace } = {}): Promise<IconDocument> {
+/**
+ * The document of a .icon in one appearance, with the pictures it needs. `generation`: the look of iOS 26 or 27 (if not said); `matching`: the icons
+ * on the Home Screen (if not said) or in Icon Composer.
+ *
+ * `fillsShapes`: only in the look of iOS 26, which takes every shape in an SVG file for filled: a stroke without a fill, and also what can't be
+ * seen, such as the clear frame of an exported SF Symbol. If the layer has a fill in Icon Composer, all of that shows, so some icons look broken
+ * there. Else only the edges of the glass and the shadow go by it. If not said, the file is drawn as it is.
+ */
+export async function read(file: IconFile, appearance: Appearance, { generation = 27, matching = 'home-screen', fillsShapes = false }: { generation?: Generation; matching?: IconPlace; fillsShapes?: boolean } = {}): Promise<IconDocument> {
   const root = object(file.json) ?? {}, key = isMono(appearance) ? 'tinted' : appearance, r = new Values(root, key), f = r.get('fill'), own = f === undefined ? undefined : fill(f)
   const automatic = own?.kind === 'artwork' || own?.kind === 'none'
   const doc: IconDocument = { appearance, generation, matching, background: automatic ? { kind: 'light' } : own ?? { kind: 'solid', color: rgba(1, 1, 1) }, groups: list(root['groups']).reverse().map(g => group(g, key)) }
   await Promise.all(doc.groups.flatMap(g => g.layers).map(async l => { if (l.image !== undefined) { const p = await file.picture(l.image); if (p) l.picture = p } }))
+  if (fillsShapes && generation === 26) for (const g of doc.groups) for (const l of g.layers) l.fillsShapes = true
   if (appearance === 'dark') adaptToDark(doc, r.ownDark.has('fill'), automatic)
   return doc
 }

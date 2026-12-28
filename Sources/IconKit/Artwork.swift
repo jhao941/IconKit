@@ -33,8 +33,8 @@ struct Artwork {
         let k = s.points * l.scale * g.scale / p.points, middle = IconDocument.canvas / 2
         return (p, CGRect(x: middle + l.offset.x * g.scale + g.offset.x - p.middle.x * k, y: middle + l.offset.y * g.scale + g.offset.y - p.middle.y * k, width: Double(p.width) * k, height: Double(p.height) * k))
     }
-    private static func extent(_ source: Source, _ frame: CGRect) -> CGRect {
-        guard source.vector != nil, let d = source.drawn else { return frame }
+    private static func extent(_ source: Source, _ frame: CGRect, _ l: IconDocument.Layer) -> CGRect {
+        guard source.vector != nil, let d = l.fillsShapes ? source.drawnFilled : source.drawn else { return frame }
         return CGRect(x: frame.minX + d.minX * frame.width, y: frame.minY + d.minY * frame.height, width: d.width * frame.width, height: d.height * frame.height)
     }
     /// The part of the canvas a layer has anything on. (A bitmap's extent is its whole frame, however much of that is empty.)
@@ -42,10 +42,10 @@ struct Artwork {
         if let (_, frame) = symbol(l, in: g, 512) { return frame }
         guard let source = l.image.flatMap(Source.of) else { return nil }
         let f = frame(source, l, in: g)
-        guard source.vector == nil else { return extent(source, f) }
+        guard source.vector == nil else { return extent(source, f, l) }
         return source.filled.map { CGRect(x: f.minX + $0.minX * f.width, y: f.minY + $0.minY * f.height, width: $0.width * f.width, height: $0.height * f.height) }
     }
-    static func extent(_ l: IconDocument.Layer, in g: IconDocument.Group) -> CGRect? { symbol(l, in: g, 512)?.1 ?? l.image.flatMap(Source.of).map { extent($0, frame($0, l, in: g)) } }
+    static func extent(_ l: IconDocument.Layer, in g: IconDocument.Group) -> CGRect? { symbol(l, in: g, 512)?.1 ?? l.image.flatMap(Source.of).map { extent($0, frame($0, l, in: g), l) } }
 
     init?(_ l: IconDocument.Layer, in g: IconDocument.Group, pixels n: Int, grey: Bool, look: Generation = .ios27) {
         let symbol = Self.symbol(l, in: g, n), source = l.symbol == nil ? l.image.flatMap(Source.of) : nil
@@ -54,18 +54,20 @@ struct Artwork {
         let page = CGRect(x: frame.minX * unit, y: Double(n) - frame.maxY * unit, width: frame.width * unit, height: frame.height * unit)
         c.interpolationQuality = .high
         // (To a layer with a fill of its own an SVG is only a shape: its opacities don't count.)
-        let colors = l.fill.colors(look), own = colors == nil, partlyClear = own && source?.vector?.partlyClear == true
+        let colors = l.fill.colors(look), own = colors == nil, filled = l.fillsShapes && source?.vector != nil, partlyClear = own && (filled || source?.vector?.partlyClear == true)
+        let reach = SVG.Reach(unit: unit), solid = filled ? SVG.Reading.filled(reach) : .shape
         func draw(_ c: CGContext, _ reading: SVG.Reading) {
             symbol?.0.draw(in: c, page)
             source?.draw(in: c, page, reading)
+            if reading.fills { Self.cut(c, reach) }
             if source?.vector != nil { Self.crop(c, frame, unit) }   // An SVG ends where its page does.
         }
-        draw(c, own ? (grey && look != .ios26 ? .grey : .own) : .shape)   // (generation 26 makes an SVG grey only once it is drawn)
+        draw(c, own ? (grey && look != .ios26 ? .grey : .own) : solid)   // (generation 26 makes an SVG grey only once it is drawn)
         let beyond = [-frame.minY * unit, frame.maxX * unit - Double(n), frame.maxY * unit - Double(n), -frame.minX * unit]
         ends = SIMD4(beyond.map { $0 < -0.01 ? 0 : n < 256 && source?.vector != nil && $0 < 0.37 ? Float(0.5 + max($0 - 0.2, 0) * 1.5) : -1 })
-        let extent = source.map { Self.extent($0, frame) } ?? frame
+        let extent = source.map { Self.extent($0, frame, l) } ?? frame
         var shape: CGContext?, caster: CGContext?
-        if partlyClear, l.glass, let whole = Self.canvas(n) { draw(whole, .shape); shape = whole }
+        if partlyClear, l.glass, let whole = Self.canvas(n) { draw(whole, solid); shape = whole }
         if var (a, b) = colors {
             if grey { a = Colors.grey(a); b = Colors.grey(b) }
             let (from, to) = l.fill.span(look); var start = CGPoint(x: 0.5, y: from), stop = CGPoint(x: 0.5, y: to)
@@ -186,6 +188,18 @@ struct Artwork {
         for y in Set([Int(r.minY * unit), Int(r.maxY * unit)]) where y >= 0 && y < h { let k = cover(y, r.minY, r.maxY); if k < 0.9999 { for x in 0..<w * 4 { p[y * row + x] *= k } } }
     }
 
+    /// Empties what lies beyond the box, on the sides where there is anything.
+    static func cut(_ c: CGContext, _ reach: SVG.Reach) {
+        let whole = reach.whole, b = reach.box
+        guard !b.isNull, !b.insetBy(dx: -0.01, dy: -0.01).contains(whole) else { return }
+        func side(_ to: Double, _ all: Double, _ out: Double) -> Double { (all - to) * out > 0.01 ? to : all + out * 2 }
+        let x = side(b.minX, whole.minX, -1), y = side(b.minY, whole.minY, -1), r = CGRect(x: x, y: y, width: side(b.maxX, whole.maxX, 1) - x, height: side(b.maxY, whole.maxY, 1) - y)
+        c.saveGState(); defer { c.restoreGState() }
+        c.setBlendMode(.clear)
+        c.addRect(CGRect(x: 0, y: 0, width: c.width, height: c.height).insetBy(dx: -1, dy: -1)); c.addRect(r)
+        c.fillPath(using: .evenOdd)
+    }
+
     /// A gradient over `extent` (canvas units), mixed premultiplied, in gamma-encoded values. A layer's is eased, the background's straight.
     static func paint(_ c: CGContext, _ a: RGBA, _ b: RGBA, _ extent: CGRect, _ start: CGPoint, _ stop: CGPoint, _ unit: Double, eased: Bool) {
         var parts: [CGFloat] = [], places: [CGFloat] = []
@@ -221,6 +235,9 @@ struct Artwork {
         /// The part of an SVG's page that isn't empty, as shares of it, y down.
         var drawn: CGRect? { lock.lock(); defer { lock.unlock() }; if found == nil { found = .some(bounds()) }; return found! }
         private var found: CGRect??
+        /// The same with the shapes that have no fill.
+        var drawnFilled: CGRect? { lock.lock(); defer { lock.unlock() }; if foundFilled == nil { foundFilled = .some(bounds(fills: true)) }; return foundFilled! }
+        private var foundFilled: CGRect??
         /// The part of a bitmap that isn't empty, in shares of it, y down, a little more rather than less. nil: it is empty.
         var filled: CGRect? { lock.lock(); defer { lock.unlock() }; if part == nil { part = .some(solid()) }; return part! }
         private var part: CGRect??
@@ -261,11 +278,11 @@ struct Artwork {
             vector?.draw(in: c, page, reading)
         }
 
-        private func bounds() -> CGRect? {
+        private func bounds(fills: Bool = false) -> CGRect? {
             let n = 512
             guard let c = Artwork.canvas(n) else { return nil }
             // Shapes that can't be seen (opacity 0, as SF Symbols have for their page) count as well.
-            let reach = SVG.Reach(), side = Double(n)
+            let reach = SVG.Reach(fills: fills), side = Double(n)
             draw(in: c, CGRect(x: 0, y: 0, width: n, height: n), .everything(reach))
             guard let p = c.data?.assumingMemoryBound(to: Half.self) else { return nil }
             var x0 = n, y0 = n, x1 = -1, y1 = -1

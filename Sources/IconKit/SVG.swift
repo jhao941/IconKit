@@ -16,12 +16,25 @@ final class SVG: @unchecked Sendable {
         case grey
         /// Only the shape: whatever can be seen is opaque.
         case shape
+        /// What iOS 26 takes for the shape: every outline filled, whether that can be seen or not, with its stroke. Only a group at opacity 0
+        /// doesn't count, and pictures keep their opacity. Notes how far iOS thinks that reaches, where it cuts it off (see `Reach.unit`).
+        case filled(Reach)
         /// Shapes at opacity 0 as well. Notes how far they reach.
         case everything(Reach)
+
+        var fills: Bool { if case .filled = self { true } else { false } }
     }
     /// The box around everything drawn, in the context's own points.
     final class Reach: Equatable {
         var box = CGRect.null
+        /// Whether shapes without a fill count as well.
+        let fills: Bool
+        /// For `filled`: how many points a unit of the canvas has. iOS 26 takes the strokes of paths, lines and polygons for as wide as in the file there,
+        /// however large the layer is.
+        let unit: Double
+        /// For `filled`: how far it really goes.
+        var whole = CGRect.null
+        init(fills: Bool = false, unit: Double = 1) { self.fills = fills; self.unit = unit }
         static func == (a: Reach, b: Reach) -> Bool { a === b }
     }
 
@@ -75,7 +88,7 @@ final class SVG: @unchecked Sendable {
         defer { c.restoreGState() }
         if let clip = target(e.own["clip-path"]) { self.clip(c, to: clip, of: e) }
         if let t = e.transform { c.concatenate(t) }
-        let mask = target(e.own["mask"]), own = Self.opacity(e.number("opacity") ?? 1, reading)
+        let mask = target(e.own["mask"]), own = reading.fills && !Self.whole.contains(e.name) ? 1 : Self.opacity(e.number("opacity") ?? 1, reading.fills && e.name == "image" ? .own : reading)
         guard own > 0 else { return }
         let layered = mask?.name == "mask" || own < 1
         if layered {
@@ -91,8 +104,13 @@ final class SVG: @unchecked Sendable {
         case "svg":
             c.translateBy(x: e.length("x", of: size.width) ?? 0, y: e.length("y", of: size.height) ?? 0)
             inner(e, e, s, in: c, reading, depth)
-        case "image": picture(e, in: c)
+        case "image": picture(e, in: c, reading)
         default:
+            if case .filled(let reach) = reading, let path = e.path {
+                let whole = Self.reach(path, s, in: c)
+                reach.whole = reach.whole.union(whole)
+                reach.box = reach.box.union(Self.drawn.contains(e.name) ? Self.reach(path, s, in: c, reach.unit) : whole)
+            }
             if let path = e.path { shape(e.name == "rect" || path.isRect(nil) ? Self.firm(path, in: c, reading) : path, s, in: c, reading) }
             for child in e.children { draw(child, s, in: c, reading, depth + 1) }
         }
@@ -118,11 +136,29 @@ final class SVG: @unchecked Sendable {
 
     private func shape(_ path: CGPath, _ s: Style, in c: CGContext, _ reading: Reading) {
         let rule: CGPathFillRule = s.evenOdd ? .evenOdd : .winding
-        paint(s.fill, Self.opacity(s.fillOpacity, reading), path.boundingBoxOfPath, in: c, reading, rule) { c.addPath(path) }
+        if reading.fills {
+            c.setFillColor(CGColor(gray: 0, alpha: 1)); c.addPath(path); c.fillPath(using: rule)
+        } else {
+            var fill = s.fill
+            if case .everything(let reach) = reading, reach.fills, case .none = fill { fill = .color(RGBA(0, 0, 0)) }
+            paint(fill, Self.opacity(s.fillOpacity, reading), path.boundingBoxOfPath, in: c, reading, rule) { c.addPath(path) }
+        }
         guard s.width > 0 else { return }
         if case .none = s.stroke { return }
         let line = (s.dash.isEmpty ? path : path.copy(dashingWithPhase: s.dashPhase, lengths: s.dash)).copy(strokingWithWidth: s.width, lineCap: s.cap, lineJoin: s.join, miterLimit: s.miter)
+        if reading.fills { c.addPath(line); c.fillPath(); return }
         paint(s.stroke, Self.opacity(s.strokeOpacity, reading), line.boundingBoxOfPath, in: c, reading, .winding) { c.addPath(line) }
+    }
+
+    /// The box around a shape and its stroke, in the context's points. `unit`: the stroke is as wide as the file has it, in these units.
+    private static func reach(_ path: CGPath, _ s: Style, in c: CGContext, _ unit: Double? = nil) -> CGRect {
+        func line(_ p: CGPath, _ width: Double) -> CGPath { p.copy(strokingWithWidth: width, lineCap: s.cap, lineJoin: s.join, miterLimit: s.miter) }
+        var t = c.ctm
+        guard let there = path.copy(using: &t) else { return .null }
+        let box = there.boundingBoxOfPath
+        guard s.width > 0 else { return box }
+        if case .none = s.stroke { return box }
+        return box.union((unit.map { line(there, s.width * $0) } ?? line(path, s.width).copy(using: &t))?.boundingBoxOfPath ?? .null)
     }
 
     /// A rectangle's edges, where they run through pixels: the system draws those that lie a quarter in a pixel at 0.16, not 0.25 (other
@@ -176,11 +212,12 @@ final class SVG: @unchecked Sendable {
         c.fillPath(using: rule)
     }
 
-    private func picture(_ e: Element, in c: CGContext) {
+    private func picture(_ e: Element, in c: CGContext, _ reading: Reading) {
         guard let i = e.picture else { return }
         let w = e.length("width", of: size.width) ?? Double(i.width), h = e.length("height", of: size.height) ?? Double(i.height)
         let place = CGRect(x: e.length("x", of: size.width) ?? 0, y: e.length("y", of: size.height) ?? 0, width: w, height: h)
         let fit = Element.fit(CGRect(x: 0, y: 0, width: i.width, height: i.height), place, e.own["preserveAspectRatio"])
+        if case .filled(let reach) = reading { reach.box = reach.box.union(place.applying(c.ctm)); reach.whole = reach.whole.union(place.applying(c.ctm)) }
         c.saveGState()
         c.clip(to: place)
         c.concatenate(fit)
@@ -225,7 +262,7 @@ final class SVG: @unchecked Sendable {
         if m.own["maskContentUnits"] == "objectBoundingBox", let b = extent(e) { k.concatenate(CGAffineTransform(a: b.width, b: 0, c: 0, d: b.height, tx: b.minX, ty: b.minY)) }
         var s = Style()
         s.take(m)
-        for child in m.children { draw(child, s, in: k, reading == .grey ? .own : reading, depth + 1) }
+        for child in m.children { draw(child, s, in: k, reading == .grey ? .own : reading.fills ? .shape : reading, depth + 1) }
         guard let p = k.data?.assumingMemoryBound(to: Half.self) else { return nil }
         for q in stride(from: 0, to: k.bytesPerRow / 2 * k.height, by: 4) where p[q + 3] > 0 {
             let a = Double(p[q + 3]), y = 0.2225 * Colors.light(Double(p[q]) / a) + 0.7169 * Colors.light(Double(p[q + 1]) / a) + 0.0606 * Colors.light(Double(p[q + 2]) / a)
@@ -253,11 +290,15 @@ final class SVG: @unchecked Sendable {
     private static func opacity(_ v: Double, _ reading: Reading) -> Double {
         switch reading {
         case .own, .grey: min(max(v, 0), 1)
-        case .shape: v > 0 ? 1 : 0
+        case .shape, .filled: v > 0 ? 1 : 0
         case .everything: 1
         }
     }
 
+    /// Those whose own opacity counts in `filled`.
+    private static let whole: Set<String> = ["g", "svg", "image"]
+    /// Those whose strokes iOS 26 doesn't scale in `Reach.unit`.
+    private static let drawn: Set<String> = ["path", "line", "polyline", "polygon"]
     private static let seen: Set<String> = ["g", "svg", "use", "image", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon"]
 
     // ---- Gradients
@@ -274,7 +315,7 @@ final class SVG: @unchecked Sendable {
     /// The stops as the system mixes them: premultiplied (a clear stop's own colour doesn't show on the way to it), in sRGB, their
     /// colours cut to Generic RGB. In Clear and Tinted each is the grey as bright as its light (an SVG's other colours aren't).
     private func stops(_ g: Element, _ opacity: Double, _ reading: Reading) -> [Stop] {
-        let whole: Bool = switch reading { case .shape, .everything: true; default: false }
+        let whole: Bool = switch reading { case .shape, .filled, .everything: true; default: false }
         guard let from = chain(g).first(where: { $0.children.contains { $0.name == "stop" } }) else { return [] }
         var stops: [Stop] = []
         for e in from.children where e.name == "stop" {

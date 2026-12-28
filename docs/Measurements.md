@@ -89,8 +89,12 @@ the median, and how many icons are under 2 levels.
 | 20 at 2× | 1.69 / 117 | 1.81 / 113 | 1.42 / 150 | 1.58 / 131 | 1.21 / 162 | 0.72 / 182 |
 
 - At 512 pixels, four icons differ by more than 2 levels. Three have strokes without a
-  fill, which iOS 26 fills and IconKit doesn’t, on purpose. They differ by up to 32
+  fill, which iOS 26 fills and IconKit doesn’t by default. They differ by up to 32
   levels. The fourth is made of bitmap images and differs by 2.3.
+- With `fillsShapes`, these three differ by 2.0 levels at most at 512 pixels and by 3.0 at
+  the small sizes. The worst of them has a bitmap image as its background, which makes up
+  most of that. The other 186 icons stay the same. 145 test files with all kinds of
+  strokes, fills, opacities, clips and masks have a median of 0.43 and a worst case of 2.3.
 - Among small icons, those made of finely detailed bitmap images differ most, by up to 7
   levels. The system makes such images smaller in a softer way.
 - With the light from four other directions, 24 icons have a median of 0.43 at 512 points
@@ -171,7 +175,7 @@ the median, and how many icons are under 2 levels.
 0.03 level (median) and 0.20 level at most, at 512 pixels. In the look of iOS 26, it’s
 0.02 and 0.12 level with the light of Settings, and 0.02 and 0.13 with that of the Home
 Screen, where values above white were compared too. No single pixel differs by more than 4
-levels there.
+levels there. `fillsShapes` doesn’t change that.
 
 **Open.** The system has no picture of an icon with its layers apart. The closest
 comparison is the 3D view in Vitro, which draws with the system’s own glass:
@@ -232,6 +236,8 @@ The same in the look of iOS 26, at 1×:
   288 more pictures differ by 0.12 level at most, and 48 without a background by 0.27. With
   the layers closed, half open, seen from the other side and with both 3D options off, 288
   more differ by 0.15 at most.
+- With `fillsShapes`, 150 icons and test files differ by 0.14 level at most at 512 pixels, and
+  by 0.18 with the layers apart.
 - In WebKit, 210 flat pictures have a worst case of 0.36, and 184 with the layers apart have
   0.31. The medians are 0.03 and 0.04.
 

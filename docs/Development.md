@@ -52,7 +52,8 @@ follows iOS, so for exact numbers, put pictures from iOS in the output folder fi
 `icon-compare` uses the ones that it finds there. For an icon at 2× or 3×, add `--scale`.
 
 To compare the closed layers of an `IconStack` with the flat icon instead, use
-`--layers`, also with `--generation 26`. This doesn’t need Vitro.
+`--layers`, also with `--generation 26`. This doesn’t need Vitro. To turn on `fillsShapes`,
+add `--fills`.
 
 ## Compare the web version with the Swift version
 
@@ -72,7 +73,8 @@ To compare the closed layers of an `IconStack` with the flat icon instead, use
 
 To compare the look of iOS 26, add `--generation 26` in the first step, and use another
 folder. For the icons after `--more`, there are also pictures as in Icon Composer and of an
-icon at 3×. With `--bright`, the comparison includes values above white.
+icon at 3×. With `--bright`, the comparison includes values above white. To compare
+`fillsShapes`, add `--fills` in the first step.
 
 To check the types in the web version, install TypeScript and run `tsc -p .` in
 the `web` folder.
@@ -233,6 +235,21 @@ which is 1024 wide.
   0.078. Clear and Tinted have a light on the background that fades from the top.
   Automatic gradients keep the color of the file over 30% of the height, and can
   be brighter than white.
+
+**Filled shapes.** With `fillsShapes`, IconKit takes the shape of an SVG layer as iOS 26
+does. This was measured with 145 test files.
+
+- Every path is filled by its own fill rule, whatever its fill, and its stroke is added,
+  with its dashes. The opacity of a shape or of a `use` doesn’t count, and neither does that
+  of its fill or stroke. A group with an opacity of 0 is still hidden, and an `image` keeps
+  its opacity. Clips and masks work as usual.
+- If the layer has a fill in Icon Composer, all of that shape gets it. Otherwise, the colors
+  are drawn as in the file, and only the light on the edges and the shadow follow the shape.
+- iOS cuts the layer off at a box that it finds from the shapes and their strokes. For `path`,
+  `line`, `polyline` and `polygon`, it takes the width of the stroke from the file and doesn’t
+  scale it. If the layer is larger than that, thick strokes at its edges are cut straight.
+- The gradient of a layer covers all shapes, also those without a fill, at their real size.
+  Where a curve ends without a cap, iOS lets it reach half a stroke further. IconKit doesn’t.
 
 Don’t draw a light and a dark appearance in one process when you make pictures with the
 renderer of iOS 26.5. The first one decides how strong the rim is in all that follow, so

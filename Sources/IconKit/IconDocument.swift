@@ -104,6 +104,7 @@ public struct IconDocument: Sendable {
         public var symbol: Symbol?                      // instead of an image
         public var visible = true, opacity = 1.0, blend = BlendMode.normal, fill = Fill.artwork, glass = true
         public var offset = CGPoint.zero, scale = 1.0   // from the canvas's middle, y down
+        var fillsShapes = false                         // whether every shape in its SVG counts as filled
         var ownDark: Set<String> = []                   // the keys with a value for Dark
         var isVector: Bool { symbol != nil || image?.pathExtension.lowercased() == "svg" }
     }
@@ -135,7 +136,10 @@ public struct IconDocument: Sendable {
 
     init(appearance: Appearance, background: Fill, groups: [Group]) { self.appearance = appearance; self.background = background; self.groups = groups }
 
-    public init(contentsOf icon: URL, appearance: Appearance, generation: Generation = .ios27, matching place: IconPlace = .homeScreen) throws {
+    /// `fillsShapes`: only in generation 26. iOS 26 takes every shape in an SVG file for filled: a stroke without a fill, and also what can't be
+    /// seen, such as the clear frame of an exported SF Symbol. If the layer has a fill in Icon Composer, all of that shows, so some icons look
+    /// broken there. Else only the edges of the glass and the shadow go by it. false: the file is drawn as it is.
+    public init(contentsOf icon: URL, appearance: Appearance, generation: Generation = .ios27, matching place: IconPlace = .homeScreen, fillsShapes: Bool = false) throws {
         self.appearance = appearance; self.generation = generation; self.place = place
         let data = try Data(contentsOf: icon.appendingPathComponent("icon.json"))
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
@@ -148,6 +152,7 @@ public struct IconDocument: Sendable {
         }
         groups = (root["groups"] as? [[String: Any]] ?? []).reversed().map { Self.group($0, appearance, assets) }
         if appearance == .dark { adaptToDark(own: r.ownDark.contains("fill"), automatic: automatic) }
+        if fillsShapes, generation == .ios26 { for g in groups.indices { for l in groups[g].layers.indices { groups[g].layers[l].fillsShapes = true } } }
     }
 
     /// Dark without a background of its own: System Dark, and light layers take the icon's fill unless that is dark.

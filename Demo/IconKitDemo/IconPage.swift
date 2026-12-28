@@ -22,15 +22,16 @@ struct IconPage: View {
     @State private var style = IconStyle(appearance: .light)
     @State private var layers = LayerOptions()
     @AppStorage(.look) private var look = Generation.ios27
+    @AppStorage(.fillsShapes) private var fillsShapes = false
 
     var body: some View {
         DemoPage {
-            IconStage(icon: library.selection.url, look: look, style: $style, layers: $layers)
+            IconStage(icon: library.selection.url, look: look, fillsShapes: fillsShapes, style: $style, layers: $layers)
         } controls: {
             LookSection()
             IconSection()
             AppearanceSection(style: $style, canFade: false) { appearance in
-                IconView(library.selection.url, appearance: appearance, generation: look, tint: style.tint)
+                IconView(library.selection.url, appearance: appearance, generation: look, fillsShapes: fillsShapes, tint: style.tint)
             }
             if layers.isApart {
                 LayerSection(layers: $layers)
@@ -49,6 +50,7 @@ struct LayerOptions: Equatable {
 private struct IconStage: View {
     let icon: URL
     let look: Generation
+    let fillsShapes: Bool
     @Binding var style: IconStyle
     @Binding var layers: LayerOptions
     @Environment(\.colorScheme) private var scheme
@@ -82,6 +84,7 @@ private struct IconStage: View {
             camera: layers.isApart ? layers.camera : .front,
             appearance: style.appearance,
             generation: look,
+            fillsShapes: fillsShapes,
             tint: style.tint,
             light: style.light ?? rest,
             stage: .stage(scheme),

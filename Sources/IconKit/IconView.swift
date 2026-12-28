@@ -40,9 +40,10 @@ public struct IconView: View, Animatable {
     /// opacity how strong it is. `light`: where the light comes from, clockwise from the top; nil: as that look has it. `matching`:
     /// drawn as on the Home Screen or as in Icon Composer, which differ in the light (iOS 26) and in the glass below Clear and Tinted
     /// (`.picture`). On the Home Screen of iOS 27 that has a thin dark line around it, which lies just outside the view and is strongest at the
-    /// sides that the light doesn't face.
-    public init(_ icon: URL, appearance: Appearance? = nil, generation: Generation = .ios27, matching place: IconPlace = .homeScreen, tint: Color? = nil, light: Angle? = nil, on ground: Ground = .plate) {
-        self.init(.file(icon, generation, generation == .ios26 ? place : .homeScreen), appearance, tint, light ?? .radians(generation.light(place)), ground, place)
+    /// sides that the light doesn't face. `fillsShapes`: whether the shapes in SVG files are filled as iOS 26 does it, also those without a fill
+    /// and those that can't be seen (see `IconDocument`); only in its look.
+    public init(_ icon: URL, appearance: Appearance? = nil, generation: Generation = .ios27, matching place: IconPlace = .homeScreen, fillsShapes: Bool = false, tint: Color? = nil, light: Angle? = nil, on ground: Ground = .plate) {
+        self.init(.file(icon, generation, generation == .ios26 ? place : .homeScreen, fillsShapes: fillsShapes && generation == .ios26), appearance, tint, light ?? .radians(generation.light(place)), ground, place)
     }
     /// An SF Symbol on a colour, as in Settings, whose light it always has. `matching` only makes a difference on IconKit's glass.
     public init(_ icon: SymbolIcon, appearance: Appearance? = nil, generation: Generation = .ios27, matching place: IconPlace = .homeScreen, tint: Color? = nil, light: Angle? = nil, on ground: Ground = .plate) {
@@ -288,7 +289,7 @@ extension Bright: UIViewRepresentable {
 /// What a view shows an icon of.
 enum Subject: Hashable, Sendable {
     /// (The place only counts in generation 26. In 27 it changes nothing but the line, which is no part of the icon.)
-    case file(URL, Generation = .ios27, IconPlace = .homeScreen), symbol(SymbolIcon, Generation = .ios27, IconPlace = .homeScreen)
+    case file(URL, Generation = .ios27, IconPlace = .homeScreen, fillsShapes: Bool = false), symbol(SymbolIcon, Generation = .ios27, IconPlace = .homeScreen)
 
     /// The size it looks the same as at `side` points. nil: it doesn't go by that, or it is large.
     func step(_ side: Double) -> Double? {
@@ -297,10 +298,10 @@ enum Subject: Hashable, Sendable {
     }
     /// A point's pixels where the look goes by points (generation 26); 1 elsewhere, for one picture to serve all.
     func density(_ scale: Double) -> Double { generation == .ios26 ? scale : 1 }
-    var generation: Generation { switch self { case .file(_, let look, _), .symbol(_, let look, _): look } }
+    var generation: Generation { switch self { case .file(_, let look, _, _), .symbol(_, let look, _): look } }
     func document(_ appearance: Appearance, points: Double? = nil) throws -> IconDocument {
         switch self {
-        case .file(let url, let look, let place): try IconDocument(contentsOf: url, appearance: appearance, generation: look, matching: place)
+        case .file(let url, let look, let place, let fills): try IconDocument(contentsOf: url, appearance: appearance, generation: look, matching: place, fillsShapes: fills)
         case .symbol(let icon, let look, let place): IconDocument(icon, appearance: appearance, generation: look, matching: place, points: points)
         }
     }

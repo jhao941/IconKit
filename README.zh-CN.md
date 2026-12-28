@@ -176,7 +176,13 @@ IconStackView(icon, camera: isOpen ? .init() : .flat, generation: .ios26)
 let image = try renderer.render(icon, pixels: 120, scale: 3)   // 40 点
 ```
 
-有一处是有意与系统不同的：iOS 26 会把 SVG 中一些本不该填充的描边和透明形状填上颜色，IconKit 则按文件原样绘制。
+有一处是有意与系统不同的：iOS 26 会填充 SVG 中的所有形状，没有填充的描边和看不见的形状也不例外。大多数图标看不出区别，但有少数图标的线条会变成实心，或多出一个方框。IconKit 默认按文件原样绘制。要像 iOS 26 那样填充，传入 `fillsShapes`：
+
+```swift
+IconView(icon, generation: .ios26, fillsShapes: true)
+```
+
+`IconStackView` 和 `IconDocument` 也支持这个参数。它对 iOS 27 样式不起作用。
 
 ### 生成设置图标
 
@@ -321,6 +327,8 @@ renderer.show(view, context.getCurrentTexture())
 const old = await read(await IconFile.at('icons/Sunset.icon'), 'default', { generation: 26 })
 const drawn = renderer.render(old, canvas.width, { scale: devicePixelRatio })
 ```
+
+要像 iOS 26 那样填充 SVG 中的形状，在读取图标时再传入 `fillsShapes: true`。
 
 这种样式有哪些不同，请参阅[使用 iOS 26 样式](#使用-ios-26-样式)。
 

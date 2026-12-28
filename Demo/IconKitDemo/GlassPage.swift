@@ -15,10 +15,11 @@ struct GlassPage: View {
     @State private var area = CGRect.zero
     @State private var glass = GlassKind.homeScreen
     @AppStorage(.look) private var look = Generation.ios27
+    @AppStorage(.fillsShapes) private var fillsShapes = false
 
     var body: some View {
         DemoPage {
-            GlassStage(icon: library.selection.url, style: $style, side: side, picture: picture, area: area, glass: glass, look: look)
+            GlassStage(icon: library.selection.url, style: $style, side: side, picture: picture, area: area, glass: glass, look: look, fillsShapes: fillsShapes)
         } controls: {
             LookSection()
             Section {
@@ -40,7 +41,7 @@ struct GlassPage: View {
             }
             IconSection()
             AppearanceSection(style: $style, choices: Appearance.allCases.filter(\.isMono)) { appearance in
-                IconView(library.selection.url, appearance: appearance, generation: look, tint: style.tint)
+                IconView(library.selection.url, appearance: appearance, generation: look, fillsShapes: fillsShapes, tint: style.tint)
             }
             Section("Background") {
                 PhotoPicker(photos: $photos, selection: $photo)
@@ -84,6 +85,7 @@ private struct GlassStage: View {
     let area: CGRect
     let glass: GlassKind
     let look: Generation
+    let fillsShapes: Bool
     /// The middle of the icon, as a share of the stage.
     @State private var place = UnitPoint.center
     /// Where it was as a drag began.
@@ -100,6 +102,7 @@ private struct GlassStage: View {
                     appearance: style.appearance,
                     generation: look,
                     matching: glass.place,
+                    fillsShapes: fillsShapes,
                     tint: style.tint,
                     light: style.light ?? rest,
                     on: glass == .system ? .glass : .picture(picture, filling: area)

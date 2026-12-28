@@ -21,8 +21,10 @@ const fileOf = icon => icon.file ??= IconFile.at(icon.at)
 /** Whether the icon lies on glass that isn't the same on the Home Screen and in Icon Composer. */
 const twoGlasses = () => generation === 26 && isMono(look)
 const matching = () => twoGlasses() ? glass : 'home-screen'
+/** Whether all shapes in SVG files are filled, as iOS 26 does it. */
+const fills = () => generation === 26 && $('fills').checked
 /** An icon in one appearance, read once. */
-function documentOf(icon, look) { const all = { generation, matching: matching() }; return (icon.documents ??= {})[[look, ...Object.values(all)]] ??= fileOf(icon).then(f => read(f, look, all)) }
+function documentOf(icon, look) { const all = { generation, matching: matching(), fillsShapes: fills() }; return (icon.documents ??= {})[[look, ...Object.values(all)]] ??= fileOf(icon).then(f => read(f, look, all)) }
 
 // ---- Where things are
 
@@ -164,7 +166,7 @@ function dress() {
   for (const e of document.querySelectorAll('.in3d')) e.hidden = !in3d
   for (const e of document.querySelectorAll('.in2d')) e.hidden = in3d
   for (const e of document.querySelectorAll('.tinted')) e.hidden = !look.startsWith('tinted')
-  $('glass').hidden = in3d || !twoGlasses()
+  $('glass').hidden = in3d || !twoGlasses(); $('fill').hidden = generation !== 26
   $('strength-said').textContent = `${$('strength').value}%`; $('open-said').textContent = `${$('open').value}%`
   for (const e of document.querySelectorAll('input[type=range]')) e.style.setProperty('--part', (e.value - e.min) / (e.max - e.min))
   $('dial').style.setProperty('--turn', `${angle()}deg`); $('dial').setAttribute('aria-valuenow', angle()); $('dial').setAttribute('aria-valuetext', `${angle()} degrees`)
@@ -225,6 +227,7 @@ function listen() {
   $('looks').addEventListener('change', e => { choose(() => { look = e.target.value }); if (isMono(look) && !apart) hint('Drag the icon to move it over the background') })
   $('generation').addEventListener('change', e => choose(() => { generation = Number(e.target.value) }))
   $('glass').addEventListener('change', e => choose(() => { glass = e.target.value }))
+  $('fills').addEventListener('change', () => { again(() => true); dress(); paint() })
   listenToLight()
   for (const id of ['tint', 'strength']) $(id).addEventListener('input', () => { again(s => s.look?.startsWith('tinted')); dress(); move() })
   for (const id of ['size', 'open', 'rims', 'through']) $(id).addEventListener('input', () => { dress(); paint() })

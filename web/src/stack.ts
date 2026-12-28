@@ -143,7 +143,7 @@ export class IconStack {
     if (!packed) return IconStack.make(r, doc, Math.ceil(pixels / 2))   // (many large layers)
     const { places, wide, high } = packed, groupOf = (i: number) => doc.groups[parts[i]!.group]!, layerOf = (i: number) => groupOf(i).layers[parts[i]!.layer]!
     // Those under another glass of their group; in the look of iOS 26 those over any other of its layers.
-    const extent = (l: Layer, g: Group) => l.picture && extentOf(l.picture, frameOf(l.picture, l, g))
+    const extent = (l: Layer, g: Group) => l.picture && extentOf(l.picture, frameOf(l.picture, l, g), l)
     const under = new Set(parts.keys().filter(i => {
       const g = groupOf(i), e = isOld ? filled(layerOf(i), g) : extent(layerOf(i), g)
       if (isOld) return g.shadow !== 'none' && e && parts.some((p, k) => p.group === parts[i]!.group && p.layer < parts[i]!.layer && meet(filled(layerOf(k), g), e))
@@ -184,7 +184,7 @@ export class IconStack {
       const own = [...parts.keys()].filter(i => parts[i]!.group === of), layers = own.map(i => g.layers[parts[i]!.layer]!)
       if (!own.length) continue
       const joined = !isOld && !g.individual && layers.filter(l => l.glass).length > 1, lit = g.layers.filter(l => l.visible && l.glass && l.picture), vector = lit.some(l => l.picture!.vector)
-      this.groups.push(whole(g, lit.map(l => extentOf(l.picture!, frameOf(l.picture!, l, g))), doc, n / canvas))
+      this.groups.push(whole(g, lit.map(l => extentOf(l.picture!, frameOf(l.picture!, l, g), l)), doc, n / canvas))
       this.blurs.push(g.blur > 0 ? look.blur * g.blur / canvas : 0)
       const count = joined || own.some(i => under.has(i)) ? own.length : 1
       for (let k = 0; k < own.length; k += count) {
@@ -398,7 +398,7 @@ function filled(l: Layer, g: Group): Rect | undefined {
   const p = l.picture
   if (!p) return
   const f = frameOf(p, l, g), d = p.filled
-  return p.vector ? extentOf(p, f) : d ? { x: f.x + d.x * f.width, y: f.y + d.y * f.height, width: d.width * f.width, height: d.height * f.height } : undefined
+  return p.vector ? extentOf(p, f, l) : d ? { x: f.x + d.x * f.width, y: f.y + d.y * f.height, width: d.width * f.width, height: d.height * f.height } : undefined
 }
 const meet = (a: Rect | undefined, b: Rect) => a !== undefined && Math.min(a.x + a.width, b.x + b.width) > Math.max(a.x, b.x) && Math.min(a.y + a.height, b.y + b.height) > Math.max(a.y, b.y)
 
