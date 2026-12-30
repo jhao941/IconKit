@@ -18,7 +18,7 @@ system, and which rules of the system’s renderer it follows.
 | `web/src/shaders.ts`, `web/src/stackShaders.ts` | The WebGPU shaders |
 | `web/src/oldShaders.ts`, `web/src/oldStackShaders.ts` | Those for the look of iOS 26 |
 | `Demo` | The demo app for iPhone, iPad and Mac. It uses the icons and photos in `web/demo` |
-| `Demo/IconKitDemo/Kubai` | SVG files from Kubai Icons for the demo app, with their license |
+| `Demo/IconKitDemo/Kubai` | SVG files from Kubai Icons for both demos, with their license |
 | `web/demo` | The web demo, with its example icons and background photos |
 | `web/tools` | Tools that build, serve and compare the web version |
 
@@ -166,6 +166,14 @@ The system doesn’t make such icons from SVG files, so these rules are IconKit�
 - With `.layered`, the tones are in two groups. In one group, the glass of the first tone
   would hide the second (see “Glass in one group”) and look darker.
 
+The web version has the same rules for SVG files, but not those for SF Symbols. It also draws
+glyphs of icon fonts:
+
+- The size of the font counts as the page, so all glyphs of a font have the same scale. For
+  a glyph that is wider, its own width counts.
+- A glyph is centered across by its width, and down by the middle of the font’s line.
+- It’s drawn as text in a canvas, so the browser’s font renderer makes its shape.
+
 **Highlights.** Highlights are up to 1.2 times as bright as white. In iOS 26, macOS 26 or
 later, `IconView` shows them on HDR displays; to turn this off, use
 `.allowedDynamicRange(.standard)`. Earlier versions limit them to white.
@@ -176,9 +184,9 @@ later, `IconView` shows them on HDR displays; to turn this off, use
 at 20 to 128 points, with their values above white. It has its own shaders, whose names
 end in `Old`, so that a change to them can’t affect the look of iOS 27. Only Icon
 Composer’s glass below Clear and Tinted is shared. Its numbers are in `Look.swift`, in
-`look.json` under `old`, and in these shaders. What only icons in Settings have isn’t in
-`look.json`, because the web version doesn’t draw them. Lengths are in units of the canvas,
-which is 1024 wide.
+`look.json` under `old`, and in these shaders. What only icons in Settings have is under
+`symbols`, apart from the strength of their thin line (`line` in `old.edges`). Lengths are in
+units of the canvas, which is 1024 wide.
 
 - **Three places.** iOS 26 draws an icon anew on the Home Screen and in the App Library.
   Icon Composer draws it the same way, apart from the light and the glass below Clear and

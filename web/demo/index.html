@@ -17,6 +17,10 @@
 
 <header>
   <h1>IconKit</h1>
+  <div class="segments" id="kind" role="radiogroup" aria-label="Kind of icon" hidden>
+    <label title="Show app icons"><input type="radio" name="kind" value="icons" checked><span>App Icons</span></label>
+    <label title="Show icons like the ones in the Settings app"><input type="radio" name="kind" value="symbols"><span>Symbols</span></label>
+  </div>
   <a href="https://github.com/jhao941/IconKit">GitHub</a>
 </header>
 
@@ -24,8 +28,9 @@
 
 <section id="panel" aria-label="Controls" hidden>
   <div id="rows">
-    <div class="pick" id="icons" role="radiogroup" aria-label="Icon"></div>
-    <button id="add" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Open…</span></button>
+    <div class="pick of-icons" id="icons" role="radiogroup" aria-label="Icon"></div>
+    <div class="of-symbols" id="symbols" role="radiogroup" aria-label="Symbol" hidden></div>
+    <button class="of-icons" id="add" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Open…</span></button>
     <div class="pick" id="looks" role="radiogroup" aria-label="Appearance"></div>
   </div>
   <div id="bar">
@@ -41,7 +46,11 @@
         <label title="Show icons in the look of iOS 27"><input type="radio" name="generation" value="27" checked><span>iOS 27</span></label>
         <label title="Show icons in the look of iOS 26"><input type="radio" name="generation" value="26"><span>iOS 26</span></label>
       </div>
-      <div class="segments" id="view" role="radiogroup" aria-label="View">
+      <div class="segments of-symbols" id="style" role="radiogroup" aria-label="Style" hidden>
+        <label title="Show icons drawn with lines"><input type="radio" name="style" value="line"><span>Line</span></label>
+        <label title="Show icons in two tones"><input type="radio" name="style" value="two-tone" checked><span>Two Tones</span></label>
+      </div>
+      <div class="segments of-icons" id="view" role="radiogroup" aria-label="View">
         <label title="Show the finished icon"><input type="radio" name="view" value="2d" checked><span>2D</span></label>
         <label title="Show layers in 3D"><input type="radio" name="view" value="3d"><span>3D</span></label>
       </div>
@@ -55,13 +64,19 @@
       <label title="Match the glass and light of Icon Composer"><input type="radio" name="glass" value="icon-composer"><span>Icon Composer</span></label>
     </div></div>
     <label class="row" id="fill" title="iOS 26 also fills the shapes in SVG files that have no fill. This changes only a few icons." hidden><span class="name">Fill All Shapes</span><input id="fills" type="checkbox" role="switch"></label>
+    <div class="row wide of-symbols" hidden><span class="name" id="color-name">Color</span><span id="colors" role="radiogroup" aria-labelledby="color-name"></span></div>
+    <label class="row of-symbols two" title="Choose which parts of the symbol are glass" hidden><span class="name">Glass</span><select id="tones">
+      <option value="combined">One Piece</option><option value="layered">Layered</option><option value="primary-only">First Tone Only</option><option value="none">None</option>
+    </select></label>
+    <label class="row of-symbols two" title="Change how opaque the second tone is" hidden><span class="name">Second Tone</span><input id="second" type="range" min="0" max="100" value="40"><output id="second-said"></output></label>
     <label class="row in3d"><span class="name">Layer Spacing</span><input id="open" type="range" min="0" max="100" value="100"><output id="open-said"></output></label>
-    <label class="row"><span class="name">Icon Size</span><input id="size" type="range" min="24" max="512" value="320"><output id="size-said"></output></label>
+    <label class="row"><span class="name">Icon Size</span><input id="size" type="range" min="20" max="512" value="320"><output id="size-said"></output></label>
     <label class="row tinted"><span class="name">Tint Color</span><input id="tint" type="color" value="#2f7bff"></label>
     <label class="row tinted"><span class="name">Tint Strength</span><input id="strength" type="range" min="0" max="100" value="60"><output id="strength-said"></output></label>
     <label class="row in3d" title="Add a bright rim to all layers that reach the edge"><span class="name">Rim on Layers</span><input id="rims" type="checkbox" role="switch" checked></label>
     <label class="row in3d" title="Show glass through other glass in front of it"><span class="name">Glass Through Glass</span><input id="through" type="checkbox" role="switch" checked></label>
     <label class="row" id="bright" title="Show highlights brighter than white"><span class="name">HDR Highlights</span><input id="hdr" type="checkbox" role="switch"></label>
+    <p class="row wide quiet of-symbols" hidden><span>Icons from <a href="https://github.com/kubai087/kubai-icons">Kubai Icons</a></span></p>
   </div></div></div>
 </section>
 

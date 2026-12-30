@@ -1,5 +1,5 @@
 import { type RGBA, rgba } from './color.js'
-import { type Generation, type Group, type IconDocument, type Layer, canvas, colors, isMono, restLight } from './document.js'
+import { type Generation, type Group, type IconDocument, type Layer, canvas, colors, isMono, lightOn } from './document.js'
 import type { Point, Rect } from './geometry.js'
 import { bendReach, edges, look, old, oldRim, plate as plateOf, rim as rimOf, tint as ownTint } from './look.js'
 import { oldShaders } from './oldShaders.js'
@@ -283,7 +283,7 @@ export class IconStack {
    * and good until the next one.
    */
   draw(from: Camera, width: number, height: number, options: StackOptions = {}): Pick<Drawn, 'texture' | 'space'> {
-    const { r, sheets, pixels: n } = this, doc = this.document, isOld = doc.generation === 26, light = options.light ?? restLight(doc.generation, doc.matching), stage = options.stage ?? rgba(0.36, 0.36, 0.36), a = doc.appearance, side = from.zoom * Math.min(width, height), top = Math.max(...sheets.map(s => s.plane))
+    const { r, sheets, pixels: n } = this, doc = this.document, isOld = doc.generation === 26, light = options.light ?? lightOn(doc), stage = options.stage ?? rgba(0.36, 0.36, 0.36), a = doc.appearance, side = from.zoom * Math.min(width, height), top = Math.max(...sheets.map(s => s.plane))
     const encoder = r.device.createCommandEncoder(), pass = encoder.beginComputePass()
     const go = (name: string, entries: [number, GPUBindingResource][], w: number, h: number) => {
       const p = r.pipelines.get(name)!

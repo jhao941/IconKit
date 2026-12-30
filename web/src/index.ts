@@ -2,6 +2,7 @@ export { type Appearance, type Fill, type Generation, type Group, type IconDocum
 export { type RGBA, rgba } from './color.js'
 export { type Drawn, IconRenderer, type Options, type Prepared } from './renderer.js'
 export { IconFile } from './source.js'
+export { type GlyphOptions, SymbolIcon, type SymbolColor, type SymbolColorName, type SymbolGlass, type SymbolOptions, symbolColorNames } from './symbol.js'
 export { Picture } from './picture.js'
-export { tint } from './look.js'
+export { symbolColors, tint } from './look.js'
 export { type Camera, IconStack, type StackOptions, between, camera, flat } from './stack.js'

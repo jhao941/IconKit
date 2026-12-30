@@ -1,13 +1,13 @@
 import { type RGBA, gray, lightness, toP3 } from './color.js'
-import { type Generation, type Group, type IconDocument, type Layer, canvas, colors, isMono, restLight, span } from './document.js'
+import { type Generation, type Group, type IconDocument, type Layer, canvas, colors, isMono, lightOn, span } from './document.js'
 import { type Matrix, Path, type Point, type Rect, then } from './geometry.js'
-import { bendReach, edges, fade, look, old, oldEdges, oldPaneTint, oldPlateLight, oldRim, plate as plateOf, rim as rimOf, tint as ownTint } from './look.js'
+import { bendReach, edges, fade, look, old, oldEdges, oldPaneTint, oldPlateLight, oldRim, plate as plateOf, rim as rimOf, symbols, tint as ownTint } from './look.js'
 import { oldShaders } from './oldShaders.js'
 import type { Picture } from './picture.js'
 import { Raster } from './raster.js'
 import { kernels, shaders } from './shaders.js'
 import { passes, taps } from './resample.js'
-import { Filled } from './svg.js'
+import { Filled, Tone } from './svg.js'
 
 export interface Options {
   /** Where the light comes from, in radians clockwise from the top. If not said: as the document's look has it (`restLight`). */
@@ -41,7 +41,7 @@ export interface Artwork {
  * The parts of an icon that stay the same whatever the light, the tint and what is behind it. With them it is drawn again in a fraction of the
  * time: for an icon that moves, not for one that stands still (at 512 px they take some 35 MB). To be given back with `renderer.release`.
  */
-export interface Prepared { document: IconDocument; pixels: number; scale: number; plate: GPUTexture; frame: Glass; groups: (Parts | undefined)[] }
+export interface Prepared { document: IconDocument; pixels: number; scale: number; plate: GPUTexture; line?: GPUTexture; frame: Glass; groups: (Parts | undefined)[] }
 
 const everywhere = [-1e6, -1e6, 1e6, 1e6]
 export const usage = { sampled: 4, storage: 8, copyTo: 2, copyFrom: 1, target: 16 }   // (GPUTextureUsage, which isn't there before a page asks for WebGPU)
@@ -95,15 +95,15 @@ export class IconRenderer {
 
   /** Makes an icon ready to be drawn again and again, under a turning light or over a moving background. `scale`: as in `Options`. */
   prepare(doc: IconDocument, pixels: number, scale = 1): Prepared {
-    const s = new Steps(this, pixels), plate = this.plate(doc, s), groups = doc.groups.map(g => this.parts(g, doc, s)), frame = this.frame(doc, s)
-    s.finish([plate, ...textures(frame), ...groups.flatMap(g => g ? partsOf(g) : [])])
-    return { document: doc, pixels, scale, plate, frame, groups }
+    const s = new Steps(this, pixels), plate = this.plate(doc, s), line = this.line(doc, s, pixels / scale, scale), groups = doc.groups.map(g => this.parts(g, doc, s)), frame = this.frame(doc, s)
+    s.finish([plate, ...(line ? [line] : []), ...textures(frame), ...groups.flatMap(g => g ? partsOf(g) : [])])
+    return { document: doc, pixels, scale, plate, ...(line && { line }), frame, groups }
   }
   renderPrepared(icon: Prepared, options: Options = {}): Drawn { return this.draw(icon.document, icon, icon.pixels, options) }
 
   /** For the next picture of that size, or none. */
   release(it: Drawn | Prepared) {
-    const all = 'texture' in it ? [it.texture] : [it.plate, ...textures(it.frame), ...it.groups.flatMap(g => g ? partsOf(g) : [])]
+    const all = 'texture' in it ? [it.texture] : [it.plate, ...(it.line ? [it.line] : []), ...textures(it.frame), ...it.groups.flatMap(g => g ? partsOf(g) : [])]
     // (A part with nothing in it can't be drawn into.)
     for (const t of new Set(all)) if (t.width === this.size && t.usage & usage.storage) this.pool.push(t); else t.destroy()
   }
@@ -160,6 +160,15 @@ export class IconRenderer {
     const t = s.texture(), [from, to] = mono ? [0, 1] : span(doc.background, g), high = canvas - 2 * look.backgroundInset
     s.run('ground', [], [t], [...premultiplied(some[0]), ...premultiplied(some[1]), (look.backgroundInset + from * high) * s.unit, (to - from) * high * s.unit])
     return t
+  }
+
+  /** The thin line around an icon in iOS 26's Settings, black on a pale background and white on a dark one. undefined: it has none. */
+  private line(doc: IconDocument, s: Steps, points: number, scale: number): GPUTexture | undefined {
+    const light = doc.generation === 26 && doc.inSettings && !isMono(doc.appearance) ? darkest(doc, Math.max) : undefined, pale = light !== undefined && light >= old.paleGround
+    if (light === undefined || !pale && light >= symbols.oldDarkGround) return
+    const c = Raster.empty(s.n), a = pale ? symbols.oldBlackLine : symbols.oldWhiteLine, v = pale ? 0 : a
+    c.stroke(outline(s.n, look.cornerRadius * s.unit), { width: 2 * oldEdges(points).line * scale, cap: 'butt', join: 'miter', miter: 10 }, [], 0, [v, v, v, a])   // (half of it lies outside)
+    return s.upload(c)
   }
 
   /** The icon's own shape. */
@@ -251,12 +260,14 @@ export class IconRenderer {
       return to
     }
     // (To a layer with a fill of its own an SVG is only a shape: its opacities don't count. In the look of iOS 26 one becomes gray only once it is drawn.)
-    const draw = (reading: 'own' | 'gray' | 'shape' | Filled) => { const c = Raster.empty(n); p.vector!.draw(c, page, reading); if (reading instanceof Filled) reading.cut(c); return s.upload(c) }, solid = () => draw(filled ? new Filled(unit) : 'shape')
-    const from = p.vector ? some ? solid() : draw(mono && generation !== 26 ? 'gray' : 'own') : this.place(p.bitmap!, page, s, p.wide)
+    const draw = (reading: 'own' | 'gray' | 'shape' | Filled | Tone) => { const c = Raster.empty(n); p.vector!.draw(c, page, reading); if (reading instanceof Filled) reading.cut(c); return s.upload(c) }, solid = () => draw(filled ? new Filled(unit) : l.tone ? new Tone(l.tone) : 'shape')
+    // (A layer of one tone can stay as clear as it is in the file.)
+    const asInFile = l.keepsOpacity && l.tone ? new Tone(l.tone, true) : undefined
+    const from = p.vector ? some ? asInFile ? draw(asInFile) : solid() : draw(mono && generation !== 26 ? 'gray' : 'own') : this.place(p.bitmap!, page, s, p.wide)
     if (some) {
       const [a, b] = mono ? [gray(some[0]), gray(some[1])] : some, [top, bottom] = span(l.fill, generation), axis = l.fill.kind === 'gradient' ? l.fill : { start: { x: 0.5, y: top }, stop: { x: 0.5, y: bottom } }
       const point = (q: Point) => [(extent.x + q.x * extent.width) * unit, (extent.y + q.y * extent.height) * unit], line = [...point(axis.start), ...point(axis.stop)], within = p.vector ? inExtent : everywhere
-      const art = dress(from, inFrame, within, { a, b, line }), whole = Math.min(a.a, b.a) < 1 ? dress(from, inFrame, within, { a: { ...a, a: 1 }, b: { ...b, a: 1 }, line }) : art
+      const art = dress(from, inFrame, within, { a, b, line }), whole = asInFile || Math.min(a.a, b.a) < 1 ? dress(asInFile ? solid() : from, inFrame, within, { a: { ...a, a: 1 }, b: { ...b, a: 1 }, line }) : art
       return { art, shape: whole, caster: whole, extent, ends }
     }
     const art = p.vector && cuts(frame) ? dress(from, inFrame, everywhere) : from
@@ -282,8 +293,8 @@ export class IconRenderer {
 
   /** From parts at hand (`kept`) or made on the way, one group's at a time. */
   private draw(doc: IconDocument, kept: Prepared | undefined, n: number, options: Options): Drawn {
-    const s = new Steps(this, n), a = doc.appearance, mono = isMono(a), isOld = doc.generation === 26, scale = Math.max(kept?.scale ?? options.scale ?? 1, 0.01), points = n / scale, unit = s.unit, light = options.light ?? restLight(doc.generation, doc.matching), tint = options.tint ?? ownTint, behind = options.behind ?? 'plate', toward = [Math.sin(light), -Math.cos(light)]
-    const under = kept?.plate ?? this.plate(doc, s); let picture = under, dark = s.nothing   // (dark: how much of it is from dark edges; Clear keeps that in the picture)
+    const s = new Steps(this, n), a = doc.appearance, mono = isMono(a), isOld = doc.generation === 26, scale = Math.max(kept?.scale ?? options.scale ?? 1, 0.01), points = n / scale, unit = s.unit, light = options.light ?? lightOn(doc), tint = options.tint ?? ownTint, behind = options.behind ?? 'plate', toward = [Math.sin(light), -Math.cos(light)]
+    const under = kept?.plate ?? this.plate(doc, s); let picture = under, dark = s.nothing, line = kept ? kept.line : this.line(doc, s, points, scale)   // (dark: how much of it is from dark edges; Clear keeps that in the picture)
     doc.groups.forEach((g, i) => {
       const p = kept ? kept.groups[i] : this.parts(g, doc, s)
       if (!p) return
@@ -303,6 +314,9 @@ export class IconRenderer {
         s.run('addLook', [over, piece.shape, below], [next])
         if (below !== picture) s.drop(below)
         seen = next
+      }
+      if (line && hidesLine(g)) {   // (`kept`'s own stays as it is)
+        const left = s.texture(); s.run('coverOld', [line, p.fills], [left], [g.opacity]); if (line !== kept?.line) s.drop(line); line = left
       }
       const next = s.texture(), darker = isOld ? s.nothing : s.texture('r32float')
       if (isOld) s.run('addGroupOld', [seen, p.fills, marks, p.shadow, p.deep ?? s.nothing], [next], p.end.values, p.end.fade)
@@ -330,7 +344,7 @@ export class IconRenderer {
         } else { glass = pane(behind); if (dark) on.tint = inP3(on.tint) }
       }
       const values = [...rim, glass ? home ? 2 : 1 : 0, ...oldRim(a, points), ...on.plate, dark ? 1 : 0, ...on.tint]
-      if (!mono) s.run('finishOld', [picture, shape, field], [done], values)
+      if (!mono) s.run('finishOld', [picture, shape, field, line ?? s.nothing], [done], values)
       else if (behind === 'nothing') s.run('finishBareOld', [picture, shape], [done], values)
       else s.run('finishMonoOld', [picture, shape, field, glass ?? s.nothing], [done], values)
     } else if (!mono) s.run('finish', [picture, shape, field], [done], [...toward, unit, edges(n).line])
@@ -357,7 +371,7 @@ export function frameOf(p: Picture, l: Layer, g: Group): Rect {
   return { x: x - p.width * scale / 2, y: y - p.height * scale / 2, width: p.width * scale, height: p.height * scale }
 }
 export function extentOf(p: Picture, f: Rect, l: Layer): Rect {
-  const d = p.vector ? p.drawn(l.fillsShapes) : null
+  const d = p.vector ? p.drawn(l.fillsShapes, l.tone) : null
   return d ? { x: f.x + d.x * f.width, y: f.y + d.y * f.height, width: d.width * f.width, height: d.height * f.height } : f
 }
 
@@ -378,12 +392,19 @@ export function lightOf(g: Group, doc: IconDocument, n: number, toward: number[]
   return [...toward, unit, g.specular === 'inside' || g.specular === 'automatic' && pale ? 1 : 0, Math.max(e.sharp, 1 / unit), Math.max(e.soft, 4 / unit), e.bright, e.dark, e.band, e.spread]
 }
 
-/** The same in the look of iOS 26, which has one kind of highlight. It is another on a pale background. */
+/** The same in the look of iOS 26, which has one kind of highlight. It is another on a pale background, but in Settings the same one, weaker. */
 export function lightOld(g: Group, doc: IconDocument, unit: number, points: number, toward: number[]): number[] | undefined {
   if (g.specular === 'off') return
   const e = oldEdges(points), pale = !isMono(doc.appearance) && (darkest(doc, Math.max) ?? 0) >= old.paleGround
-  return [...toward, unit, ...(pale ? e.onPale : e.band)]
+  const [start, stop, glow, facing, fall] = (pale && !doc.inSettings ? e.onPale : e.band) as [number, number, number, number, number], much = pale && doc.inSettings ? symbols.oldPale : 1
+  return [...toward, unit, start, stop, glow * much, facing * much, fall]
 }
+/** Whether a group covers iOS 26's line around the icon: not if any of it is a bitmap that doesn't reach beyond the canvas, whatever else there is. */
+const hidesLine = (g: Group) => !g.layers.some(l => {
+  if (!l.visible || !(l.opacity > 0) || !l.picture || l.picture.vector) return false
+  const f = extentOf(l.picture, frameOf(l.picture, l, g), l)
+  return f.x >= -0.01 && f.y >= -0.01 && f.x + f.width <= canvas + 0.01 && f.y + f.height <= canvas + 0.01
+})
 
 /** The icon's outline, `n` a side: a rounded rectangle whose curves start out flat, as SwiftUI's `.continuous` has them. */
 function outline(n: number, r: number): Path {

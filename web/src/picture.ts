@@ -1,20 +1,22 @@
 import { lightness, rgba } from './color.js'
 import type { Rect } from './geometry.js'
 import { Raster } from './raster.js'
-import { Reach, SVG } from './svg.js'
+import { Reach, SVG, Tone } from './svg.js'
+import type { Glyph } from './glyph.js'
 
-/** A picture of a .icon's Assets: an SVG, or a bitmap. */
+/** A picture of a .icon's Assets: an SVG, or a bitmap. A symbol's can also be a glyph. */
 export class Picture {
   readonly width: number
   readonly height: number
-  readonly vector: SVG | undefined
+  /** Drawn from its outlines, and so at any size. */
+  readonly vector: SVG | Glyph | undefined
   readonly bitmap: ImageBitmap | undefined
   /** Whether a bitmap has colors beyond sRGB. */
   readonly wide: boolean
-  private readonly found: { plain?: Rect | null; filled?: Rect | null } = {}
+  private readonly found: { plain?: Rect | null; filled?: Rect | null; primary?: Rect | null; secondary?: Rect | null } = {}
   private part: Rect | null | undefined
   private light: boolean | undefined
-  private constructor(width: number, height: number, vector?: SVG, bitmap?: ImageBitmap, wide = false) { this.width = width; this.height = height; this.vector = vector; this.bitmap = bitmap; this.wide = wide }
+  private constructor(width: number, height: number, vector?: SVG | Glyph, bitmap?: ImageBitmap, wide = false) { this.width = width; this.height = height; this.vector = vector; this.bitmap = bitmap; this.wide = wide }
 
   static async read(file: Blob, name: string): Promise<Picture | undefined> {
     if (/\.svg$/i.test(name)) { const v = await SVG.read(await file.text()); return v && new Picture(v.width, v.height, v) }
@@ -22,18 +24,20 @@ export class Picture {
     return new Picture(b.width, b.height, undefined, b, await isWide(file))
   }
 
-  /** The part of an SVG's page that isn't empty, as shares of it. `fills`: with the shapes that have no fill. */
-  drawn(fills = false): Rect | null {
-    const key = fills ? 'filled' : 'plain', known = this.found[key]
+  static of(vector: SVG | Glyph): Picture { return new Picture(vector.width, vector.height, vector) }
+
+  /** The part of an SVG's page that isn't empty, as shares of it. `fills`: with the shapes that have no fill. `tone`: only what is of that one. */
+  drawn(fills = false, tone?: Tone['name']): Rect | null {
+    const key = tone ?? (fills ? 'filled' : 'plain'), known = this.found[key]
     if (known !== undefined) return known
     const n = 512, c = Raster.empty(n), reach = new Reach(fills), p = c.data; let x0 = n, y0 = n, x1 = -1, y1 = -1
     // Shapes that can't be seen (opacity 0, as SF Symbols have for their page) count as well.
-    this.vector?.draw(c, { x: 0, y: 0, width: n, height: n }, reach)
+    this.vector?.draw(c, { x: 0, y: 0, width: n, height: n }, tone ? new Tone(tone) : reach)
     for (let y = 0, i = 3; y < n; y++) for (let x = 0; x < n; x++, i += 4) if (p[i]! > 0.02) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) }
     c.done()
     if (x1 < 0) return this.found[key] = null
     // As exact as its outlines, unless something (a mask) hides their ends.
-    const exact = (seen: number, known: number) => (Math.abs(seen - known) < 1.6 ? known : seen) / n, b = reach.box
+    const exact = (seen: number, known: number) => (!tone && Math.abs(seen - known) < 1.6 ? known : seen) / n, b = reach.box
     const left = exact(x0, b.left), top = exact(y0, b.top), right = exact(x1 + 1, b.right), bottom = exact(y1 + 1, b.bottom)
     return this.found[key] = { x: left, y: top, width: right - left, height: bottom - top }
   }

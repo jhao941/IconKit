@@ -385,11 +385,41 @@ const drawn = renderer.render(old, canvas.width, { scale: devicePixelRatio })
 
 这种样式有哪些不同，请参阅[使用 iOS 26 样式](#使用-ios-26-样式)。
 
+#### 为网站生成设置图标
+
+和 Swift 版一样，`SymbolIcon` 可以生成“设置”App 风格的图标。网页版支持 SVG 文件和图标字体，不支持 SF Symbols，因为它的许可不允许在网站上使用。
+
+```js
+import { SymbolIcon } from './dist/index.js'
+
+const bell = await SymbolIcon.svg('icons/bell.svg', { on: 'red' })
+const icon = bell.document('default', { points: 29 })
+
+const drawn = renderer.render(icon, canvas.width, { scale: devicePixelRatio })
+```
+
+`points` 是图标显示的大小，以 CSS 像素为单位。传入后，小图标里的符号会稍大一些，在 iOS 27 样式中也没有高光。如需 iOS 26 样式，再传入 `generation: 26`。
+
+选项与 [Swift 版的 SVG 图标](#使用-svg-文件)相同：`on`、`color`、`glass`（`'combined'`、`'layered'`、`'primary-only'` 或 `'none'`）、`secondaryOpacity`、`scale` 和 `offset`。15 种内置颜色的名称也相同。你还可以使用自己的颜色，例如 `'#ff383c'`，或者分别指定浅色和深色：`{ light: '#ff383c', dark: '#ff4245' }`。`svg` 除了文件地址，也可以直接传入 SVG 代码。
+
+使用图标字体时，先用 CSS 在网页中加载字体，再指定字体，以及图标的名称或字符：
+
+```js
+await SymbolIcon.glyph('settings', { font: 'Material Symbols Rounded', on: 'gray' })
+await SymbolIcon.glyph('\uf0f3', { font: 'Font Awesome 7 Free', weight: 900, on: 'red', scale: 0.85 })
+```
+
+- 字体图标只有一种色调。
+- 同一字体的所有图标按相同比例缩放。Font Awesome 这类没有留白的字体，图标会偏大，可以用 `scale` 缩小。
+- 使用前，请确认图标库或字体的许可允许用于网站。
+
+与网页版的其他功能一样，这些图标需要浏览器支持 WebGPU。如果图标固定不变，也可以事先导出成图片，这样在所有浏览器中都能显示。
+
 ### 运行演示
 
-演示有两个版本：一个是 iPhone、iPad 和 Mac 上的 App，一个是网页。两个版本都可以查看图标的六种外观、在 iOS 27 和 iOS 26 样式之间切换、拆开图层、在照片上拖动图标、转动光照，也能打开你自己的 `.icon` 文件。这些文件只会保留在你的设备上。
+演示有两个版本：一个是 iPhone、iPad 和 Mac 上的 App，一个是网页。两个版本都可以查看图标的六种外观、在 iOS 27 和 iOS 26 样式之间切换、拆开图层、在照片上拖动图标、转动光照，也能打开你自己的 `.icon` 文件。这些文件只会保留在你的设备上。两个版本也都可以用 SVG 文件生成设置图标。
 
-**App。** App 版还可以用 SF Symbols 和 SVG 文件制作图标，并对比 IconKit 和系统的玻璃。需要 iOS 18、iPadOS 18、macOS 15 或更高版本。
+**App。** App 版还可以用 SF Symbols 生成设置图标，并对比 IconKit 和系统的玻璃。需要 iOS 18、iPadOS 18、macOS 15 或更高版本。
 
 1. 用 Xcode 打开 `Demo/IconKitDemo.xcodeproj`。
 2. 选择你的 Mac、模拟器或真机，然后点击 Run。使用真机运行时，需要先在 Signing & Capabilities 中选择你的开发团队，并填写一个自己的 Bundle Identifier。
@@ -418,7 +448,7 @@ node tools/serve.mjs
 - 图标有 iOS 27（macOS 27）和 iOS 26 两种样式，形状固定为 iOS 图标的形状。针对单个平台或从右到左语言的设置会被忽略。
 - 不支持 SVG 文件中的文字、图案、滤镜和标记（marker），需要先把它们转换成形状。
 - IconKit 的玻璃不能叠加在实时变化的内容上（例如滚动的列表），也不支持旋转的视图。遇到这些情况，请改用系统的玻璃。
-- 网页版不支持设置图标，没有外观之间的过渡，也没有玻璃外圈的暗线。
+- 网页版没有外观之间的过渡，也没有玻璃外圈的暗线。
 
 与系统图标的细微差别，请参阅 [Known differences](docs/Measurements.md#known-differences)（英文）。
 

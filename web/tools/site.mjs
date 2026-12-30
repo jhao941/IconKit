@@ -4,6 +4,6 @@ import { build, root } from './build.mjs'
 
 build()
 fs.rmSync(root + 'site', { recursive: true, force: true })
-fs.cpSync(root + 'demo', root + 'site', { recursive: true, filter: f => !f.endsWith('.DS_Store') })
+fs.cpSync(root + 'demo', root + 'site', { recursive: true, dereference: true, filter: f => !f.endsWith('.DS_Store') })
 fs.cpSync(root + 'dist', root + 'site/iconkit', { recursive: true })
 fs.writeFileSync(root + 'site/.nojekyll', '')   // (GitHub Pages: serve the files as they are)

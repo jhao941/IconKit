@@ -471,15 +471,56 @@ the icon.
 
 For what is different in that look, see [Use the look of iOS 26](#use-the-look-of-ios-26).
 
+#### Make icons for the settings on your website
+
+As in Swift, `SymbolIcon` makes an icon like the ones in the Settings app. On the web, it
+takes an SVG file or a glyph from an icon font, but not SF Symbols: their license doesn’t
+allow them on websites.
+
+```js
+import { SymbolIcon } from './dist/index.js'
+
+const bell = await SymbolIcon.svg('icons/bell.svg', { on: 'red' })
+const icon = bell.document('default', { points: 29 })
+
+const drawn = renderer.render(icon, canvas.width, { scale: devicePixelRatio })
+```
+
+`points` is the size at which the icon shows, in CSS pixels. With it, small icons get a
+larger symbol, and in the look of iOS 27 no highlights. For the look of iOS 26, add
+`generation: 26`.
+
+The options are the same as [for SVG files in Swift](#use-svg-files): `on`, `color`, `glass`
+(`'combined'`, `'layered'`, `'primary-only'` or `'none'`), `secondaryOpacity`, `scale` and
+`offset`. Colors have the same 15 names. You can also pass a color of your own, such as
+`'#ff383c'`, or one each for light and dark: `{ light: '#ff383c', dark: '#ff4245' }`. Instead
+of an address, `svg` also takes the code of an SVG file.
+
+For an icon font, load the font on the page with CSS. Then name the font and the glyph, by
+its name or its character:
+
+```js
+await SymbolIcon.glyph('settings', { font: 'Material Symbols Rounded', on: 'gray' })
+await SymbolIcon.glyph('\uf0f3', { font: 'Font Awesome 7 Free', weight: 900, on: 'red', scale: 0.85 })
+```
+
+- Glyphs have one tone.
+- All glyphs of a font get the same scale. In fonts without margins, such as Font Awesome,
+  they come out large. Make them smaller with `scale`.
+- Check that the license of an icon set or a font allows you to use it on a website.
+
+The icons need WebGPU, like everything that IconKit draws on the web. If yours never
+change, you can also save them as pictures beforehand. They then show in every browser.
+
 ### Try the demos
 
 There’s a demo app for iPhone, iPad and Mac, and one for the web. Both show an icon
 in its six appearances and in the looks of iOS 27 and iOS 26, and take its layers
 apart. You can drag the icon over a photo, turn the light and open your own `.icon`
-documents. They stay on your device.
+documents. They stay on your device. Both also make icons for settings from SVG files.
 
-**App.** The app also makes icons from SF Symbols and SVG files, and lets you compare IconKit’s glass
-with the system’s. It requires iOS 18, iPadOS 18 or macOS 15, or later.
+**App.** The app also makes icons from SF Symbols, and lets you compare IconKit’s glass with
+the system’s. It requires iOS 18, iPadOS 18 or macOS 15, or later.
 
 1. Open `Demo/IconKitDemo.xcodeproj` in Xcode.
 2. Choose your Mac, a simulator or your device, then click Run. For your device,
@@ -523,8 +564,7 @@ For details, see:
   to shapes first.
 - IconKit’s glass doesn’t work over live content, such as a list that scrolls, or in
   rotated views. Use the system’s glass there.
-- The web version doesn’t have icons for settings, fades between appearances or the dark line
-  around glass.
+- The web version doesn’t have fades between appearances or the dark line around glass.
 
 For small differences from the system’s icons, see
 [Known differences](docs/Measurements.md#known-differences).
@@ -554,7 +594,7 @@ license doesn’t cover the icons in `web/demo/icons`, including IconKit’s own
 the pictures of them in `web/demo` and in this README. Don’t use them in your own
 projects.
 
-The SVG files in `Demo/IconKitDemo/Kubai` are from
+The SVG files in `Demo/IconKitDemo/Kubai`, which the web demo also uses, are from
 [Kubai Icons](https://github.com/kubai087/kubai-icons), under the MIT License of that
 project. Its notices are in the same folder.
 

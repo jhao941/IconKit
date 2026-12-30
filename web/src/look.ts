@@ -31,6 +31,13 @@ export const oldPlateLight = (a: Appearance) => table.old.plateLight[a as keyof 
 /** The tint of the glass below them on its Home Screen, weakened by its alpha, in sRGB. */
 export const oldPaneTint = (t: RGBA) => { const y = 0.2126 * t.r + 0.7152 * t.g + 0.0722 * t.b; return [t.r, t.g, t.b].map(v => y + (v - y) * t.a) }
 
+/** What icons in Settings have of their own (`symbols.ts`). `oldPale` and what follows is only in the look of iOS 26. */
+export const symbols = table.symbols.numbers
+/** How much larger the symbol is on an icon shown at so many points. */
+export const symbolGrowth = (points: number) => table.symbols.growth.find(([most]) => points <= most!)?.[1] ?? 1
+/** The system's colors in iOS 27 and macOS 27, each for light appearances and for Dark, from 0 to 255. */
+export const symbolColors = table.symbols.colors
+
 /** Icon Composer's own tint: halfway from blue to purple, five eighths strong. */
 export const tint: RGBA = rgba(table.tint[0]!, table.tint[1]!, table.tint[2]!, table.tint[3]!)
 

@@ -11,7 +11,7 @@
 /* A continuous corner as in SwiftUI: this curve, 1.27 times as large as a round corner, is within 0.4% of the radius of it. Elsewhere corners are round. */
 @supports (corner-shape: superellipse(1.42)) {
   :root { --round: 1.27 }
-  #panel, dialog, #said, #icon, .pick label, #add, #add svg, #walls label, #walls img, #paper, input[type=color], .over::after { corner-shape: superellipse(1.42) }
+  #panel, dialog, #said, #icon, .pick label, #add, #add svg, #walls label, #walls img, #paper, #symbols label, input[type=color], .over::after { corner-shape: superellipse(1.42) }
   input[type=color]::-webkit-color-swatch { corner-shape: superellipse(1.42) }
 }
 * { box-sizing: border-box }
@@ -43,7 +43,8 @@ header { position: fixed; top: max(16px, env(safe-area-inset-top)); left: max(20
 body:has(.apart) header { color: #fff; text-shadow: none }
 h1 { font-size: 22px; font-weight: 700; letter-spacing: -.01em }
 header a { display: flex; align-items: center; height: var(--control); padding: 0 14px; border-radius: 99px; color: var(--ink); font-weight: 500; text-decoration: none; text-shadow: none; pointer-events: auto }
-header .segments { margin-left: auto; color: var(--ink); text-shadow: none; pointer-events: auto }
+header #generation { margin-left: auto }
+header .segments { color: var(--ink); text-shadow: none; pointer-events: auto }
 header a:hover { background: var(--solid) }
 
 #said { position: fixed; left: 50%; top: max(16px, env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: min(440px, 100% - 260px); padding: 9px 16px; border-radius: calc(var(--round) * 16px); text-align: center; overflow-wrap: anywhere; text-wrap: balance; pointer-events: none }
@@ -61,8 +62,15 @@ header a:hover { background: var(--solid) }
 .pick label:hover, #add:hover { background: var(--well) }
 .pick label:has(:checked), #add:active { background: var(--press) }
 .pick label:has(:checked) { font-weight: 600 }
-.pick label:has(:focus-visible), .segments label:has(:focus-visible), #walls label:has(:focus-visible) { outline: 3px solid color-mix(in srgb, var(--accent) 65%, transparent) }
+#symbols label:has(:focus-visible), #colors label:has(:focus-visible), .pick label:has(:focus-visible), .segments label:has(:focus-visible), #walls label:has(:focus-visible) { outline: 3px solid color-mix(in srgb, var(--accent) 65%, transparent) }
 .pick input, #walls input, .segments input { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px }
+/* (At 29 px, as in Settings.) */
+#symbols { display: grid; grid-template-columns: repeat(6, minmax(0, 52px)); gap: 2px; flex: 0 1 auto }
+#symbols label { display: grid; place-items: center; min-height: 40px; border-radius: calc(var(--round) * 11px); cursor: pointer }
+#symbols canvas { width: 29px; height: 29px; display: block }
+#symbols label:hover { background: var(--well) }
+#symbols label:has(:checked) { background: var(--press) }
+#symbols input, #colors input { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px }
 #add svg { width: 44px; height: 44px; padding: 12px; border-radius: calc(var(--round) * 10px); background: var(--well); stroke-width: 1.8 }
 
 #bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin-top: 10px; padding: 0 2px }
@@ -81,7 +89,8 @@ header a:hover { background: var(--solid) }
 .segments::before { content: ""; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 99px; background: var(--raised); box-shadow: 0 1px 4px #0000002b; transition: translate .25s cubic-bezier(.3, .8, .3, 1) }
 .segments:has(label:last-child :checked)::before { translate: 100% 0 }
 .segments label { position: relative; display: grid; place-items: center; min-width: 52px; border-radius: 99px; font-weight: 500; white-space: nowrap; cursor: pointer }
-#generation label { min-width: 64px }
+#generation label, #style label { min-width: 64px }
+#kind label, #style label { padding: 0 12px }
 #glass label { padding: 0 12px }
 
 #more { justify-self: end }
@@ -116,6 +125,13 @@ input[type=color]::-webkit-color-swatch-wrapper { padding: 0 }
 input[type=color]::-webkit-color-swatch { border: 0; border-radius: calc(var(--round) * 6px) }
 input[type=color]::-moz-color-swatch { border: 0; border-radius: 6px }
 
+.wide { grid-column: 1 / -1 }
+.wide a { color: inherit }
+#colors { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 9px; padding: 6px 4px }
+#colors label { width: calc(var(--tile) - 4px); height: calc(var(--tile) - 4px); border-radius: 50%; background: var(--color); box-shadow: inset 0 0 0 .5px #0003; cursor: pointer }
+#colors label:has(:checked) { outline: 2px solid var(--accent); outline-offset: 2px }
+select { height: var(--control); max-width: 100%; appearance: none; -webkit-appearance: none; padding: 0 30px 0 14px; border: 0; border-radius: 99px; background: var(--well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23808085' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 12px center / 11px; font: inherit; font-weight: 500; color: inherit; cursor: pointer }
+
 #walls { display: flex; gap: 8px; min-width: 0 }
 #walls label { position: relative; display: block; flex: 0 1 calc(var(--tile) * 1.25); min-width: 0; border-radius: calc(var(--round) * 8px); cursor: pointer; line-height: 0 }
 #walls img, #paper { display: block; width: calc(var(--tile) * 1.25); max-width: 100%; height: var(--tile); border-radius: calc(var(--round) * 8px); object-fit: cover }
@@ -139,6 +155,7 @@ dialog p + p { margin-top: 6px }
   #dial { width: calc(var(--control) - 8px); height: calc(var(--control) - 8px) }
   #dial::after { width: 8px; height: 8px; margin-left: -4px }
   .segments label { min-width: 46px }
+  #symbols label { min-height: 44px }
   .row { min-height: 48px }
   .mouse { display: none }
   dialog h2 { font-size: 17px }
@@ -150,12 +167,16 @@ dialog p + p { margin-top: 6px }
   #said { top: calc(max(16px, env(safe-area-inset-top)) + var(--control) + 8px); max-width: calc(100% - 32px) }
   #panel { left: 0; right: 0; bottom: 0; transform: none; width: 100%; border-radius: calc(var(--round) * 26px) calc(var(--round) * 26px) 0 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)) }
   #rows { display: grid; grid-template-columns: 1fr auto; gap: 2px }
+  #kind { width: 100%; margin-bottom: 8px }
+  #symbols { grid-column: 1 / -1; grid-template-columns: repeat(6, 1fr) }
   #looks { grid-column: 1 / -1; margin: 0; padding: 0; border: 0 }
   .pick label { flex: 1 1 0; width: auto }
   #add { width: 62px }
   .long { display: none }
   #bar { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px }
   #lit { gap: 8px }
+  body:has([value=symbols]:checked) #bar { flex-wrap: wrap }
+  body:has([value=symbols]:checked) #modes { order: -1; width: 100%; display: grid }
   #extra { grid-template-columns: minmax(0, 1fr) }
   .row { min-height: 48px }
   .row:not([hidden]) ~ .row:not([hidden]) { border-top: 1px solid var(--line) }
@@ -168,6 +189,7 @@ dialog p + p { margin-top: 6px }
   #panel { padding-block: 8px }
   .pick label, #add { padding-block: 4px }
   .pick span, #add span { display: none }
+  #symbols label { min-height: 34px }
   .pick canvas, #add svg { width: 34px; height: 34px }
   #add svg { padding: 8px; border-radius: calc(var(--round) * 8px) }
   #bar { margin-top: 4px }

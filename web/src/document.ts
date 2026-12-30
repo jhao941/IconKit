@@ -66,6 +66,8 @@ export interface Layer {
   offset: Point; scale: number                                // from the canvas's middle, y down
   /** Whether every shape in its SVG counts as filled. */
   fillsShapes: boolean
+  /** Only that part of its SVG; `keepsOpacity`: as clear as in the file, whatever its fill. */
+  tone?: 'primary' | 'secondary'; keepsOpacity?: boolean
   /** The keys with a value for Dark. */
   ownDark: Set<string>
 }
@@ -78,7 +80,13 @@ export interface Group {
   offset: Point; scale: number; ownDark: Set<string>
 }
 /** An Icon Composer document in one appearance, ready to draw. */
-export interface IconDocument { appearance: Appearance; generation: Generation; matching: IconPlace; background: Fill; groups: Group[] }   // bottom to top
+export interface IconDocument {
+  appearance: Appearance; generation: Generation; matching: IconPlace; background: Fill; groups: Group[]   // bottom to top
+  /** One like those in Settings. iOS 26 shows finished pictures there, whose light differs from the Home Screen's. */
+  inSettings?: boolean
+}
+/** Where the light comes from on it if nothing else is said. (In Settings it is the same as in Icon Composer.) */
+export const lightOn = (doc: IconDocument) => restLight(doc.generation, doc.inSettings ? 'icon-composer' : doc.matching)
 
 export const canvas = 1024
 

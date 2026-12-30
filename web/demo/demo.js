@@ -1,13 +1,14 @@
 // The demo's page: one large icon to move over a background or to take apart, with its six appearances and other icons as small ones.
-import { IconFile, IconRenderer, IconStack, between, camera, flat, isMono, read, restLight, rgba } from './iconkit/index.js'
+import { IconFile, IconRenderer, IconStack, SymbolIcon, symbolColorNames, symbolColors, between, camera, flat, isMono, read, restLight, rgba } from './iconkit/index.js'
 import { walls } from './walls.js'
 
 const $ = id => document.getElementById(id), clamp = (v, least, most) => Math.min(Math.max(v, least), Math.max(least, most))
 const looks = [['default', 'Default'], ['dark', 'Dark'], ['clear-light', 'Clear Light'], ['clear-dark', 'Clear Dark'], ['tinted-light', 'Tinted Light'], ['tinted-dark', 'Tinted Dark']]
 const icons = ['IconKit', 'Vitro', 'Glidex', 'TwimShelf', 'Prism'].map(name => ({ name, at: `icons/${name}.icon` }))
+const symbols = [['wifi', 'Wi-Fi'], ['bell', 'Bell'], ['lock', 'Lock'], ['settings', 'Settings'], ['folder', 'Folder'], ['camera', 'Camera'], ['calendar', 'Calendar'], ['cloud', 'Cloud'], ['heart', 'Heart'], ['mail', 'Mail'], ['map-pin', 'Map Pin'], ['globe', 'Globe']].map(([symbol, name]) => ({ symbol, name }))
 const stage = $('stage'), wall = $('wall'), scale = () => Math.min(devicePixelRatio || 1, 3)
 
-let renderer, now = icons[0], look = 'default', generation = 27, glass = 'home-screen', picture
+let renderer, kind = 'icons', icon = icons[0], symbol = symbols[1], now = icon, look = 'default', generation = 27, glass = 'home-screen', picture
 let center = { x: 0.5, y: 0.5 }                                   // of the icon, in shares of the free part of the window
 let busy = false, wanted = false, moving = false, settled, kept   // `kept`: the parts of an icon that is moving
 
@@ -23,8 +24,17 @@ const twoGlasses = () => generation === 26 && isMono(look)
 const matching = () => twoGlasses() ? glass : 'home-screen'
 /** Whether all shapes in SVG files are filled, as iOS 26 does it. */
 const fills = () => generation === 26 && $('fills').checked
+/** What is chosen for the symbols. */
+const chosen = { style: 'two-tone', on: 'blue', glass: 'combined', second: 40 }, made = new Map()
+/** A symbol's icon as one shown `points` large, made once. (Only at three sizes does something change.) */
+async function symbolOf({ symbol }, look, points) {
+  const { style, on, glass, second } = chosen, size = [20, 26, 47].find(s => points <= s) ?? 48, all = { generation, points: size }, key = [symbol, look, ...Object.values(chosen), ...Object.values(all)].join()
+  if (made.size > 200) made.clear()
+  if (!made.has(key)) made.set(key, SymbolIcon.svg(`symbols/${symbol}-${style}.svg`, { on, glass, secondaryOpacity: second / 100 }).then(s => s.document(look, all)))
+  return made.get(key)
+}
 /** An icon in one appearance, read once. */
-function documentOf(icon, look) { const all = { generation, matching: matching(), fillsShapes: fills() }; return (icon.documents ??= {})[[look, ...Object.values(all)]] ??= fileOf(icon).then(f => read(f, look, all)) }
+function documentOf(icon, look, points) { if (icon.symbol) return symbolOf(icon, look, points); const all = { generation, matching: matching(), fillsShapes: fills() }; return (icon.documents ??= {})[[look, ...Object.values(all)]] ??= fileOf(icon).then(f => read(f, look, all)) }
 
 // ---- Where things are
 
@@ -39,7 +49,7 @@ function place(f = free()) {
   return { pixels, size, x: whole(clamp(center.x * f.width - size / 2, 0, f.width - size)), y: whole(clamp(f.top + center.y * f.room - size / 2, 0, f.top + f.room - size)) }
 }
 let light   // where the visitor has the light come from, in degrees clockwise from the top; until then it is where the look has it
-const angle = () => light ?? (Math.round(restLight(generation, matching()) * 180 / Math.PI) + 360) % 360
+const angle = () => light ?? (Math.round(restLight(generation, kind === 'symbols' ? 'icon-composer' : matching()) * 180 / Math.PI) + 360) % 360
 let sized = false   // by the visitor
 /** A size that suits the window. */
 function fit() { const f = free(); if (!sized) $('size').value = clamp(Math.min(f.width * 0.72, f.room * 0.74), 120, 380) }
@@ -48,7 +58,7 @@ const px = v => v + 'px'
 // ---- Drawing
 
 const configure = (context, bright) => context.configure({ device: renderer.device, format: 'rgba16float', colorSpace: 'display-p3', alphaMode: 'premultiplied', toneMapping: { mode: bright ? 'extended' : 'standard' } })
-const bright = () => $('hdr').checked ? 4 : 1
+const bright = () => $('hdr').checked && !(kind === 'symbols' && generation === 27) ? 4 : 1   // (iOS 27 shows those in Settings no brighter than white)
 const large = {}, small = [], due = new Set()   // `due`: small ones to draw again
 
 /** Asks for a new picture. There is never more than one on the way. */
@@ -59,7 +69,7 @@ async function paint() {
   try {
     while (wanted) {
       wanted = false
-      const document = await documentOf(now, look), hex = $('tint').value, [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      const document = await documentOf(now, look, Number($('size').value)), hex = $('tint').value, [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
       const options = { light: angle() * Math.PI / 180, scale: scale(), tint: rgba(r, g, b, Number($('strength').value) / 100) }
       if (apart) await paintApart(document, options); else await paintFlat(document, options)
       if (!moving && !moved) for (const s of due) { if (wanted) break; due.delete(s); await paintSmall(s, options) }
@@ -141,9 +151,24 @@ function listIcons() {
     return label
   }))
 }
+function listSymbols() {
+  for (const s of small.filter(s => s.kind === 'symbol')) { small.splice(small.indexOf(s), 1); due.delete(s) }
+  $('symbols').replaceChildren(...symbols.map((item, i) => {
+    const { label, input, canvas } = choice('symbol', i, '', item === symbol, 29), context = canvas.getContext('webgpu'), s = { kind: 'symbol', context, document: () => documentOf(item, 'default', 29) }
+    configure(context); small.push(s); due.add(s); label.title = item.name; input.setAttribute('aria-label', item.name)
+    return label
+  }))
+}
+function listColors() {
+  $('colors').replaceChildren(...symbolColorNames.map(name => {
+    const label = document.createElement('label'), input = Object.assign(document.createElement('input'), { type: 'radio', name: 'color', value: name, checked: name === chosen.on })
+    label.title = name[0].toUpperCase() + name.slice(1); input.setAttribute('aria-label', label.title); label.style.setProperty('--color', `rgb(${symbolColors[name][0]})`); label.append(input)
+    return label
+  }))
+}
 function listLooks() {
   $('looks').replaceChildren(...looks.map(([id, name]) => {
-    const { label, canvas } = choice('look', id, name, id === look, 44), context = canvas.getContext('webgpu'), s = { kind: 'look', look: id, context, document: () => documentOf(now, id) }
+    const { label, canvas } = choice('look', id, name, id === look, 44), context = canvas.getContext('webgpu'), s = { kind: 'look', look: id, context, document: () => documentOf(now, id, 44) }
     configure(context); small.push(s); due.add(s)
     return label
   }))
@@ -166,7 +191,9 @@ function dress() {
   for (const e of document.querySelectorAll('.in3d')) e.hidden = !in3d
   for (const e of document.querySelectorAll('.in2d')) e.hidden = in3d
   for (const e of document.querySelectorAll('.tinted')) e.hidden = !look.startsWith('tinted')
-  $('glass').hidden = in3d || !twoGlasses(); $('fill').hidden = generation !== 26
+  for (const e of document.querySelectorAll('.of-icons')) e.hidden = kind !== 'icons'
+  for (const e of document.querySelectorAll('.of-symbols')) e.hidden = kind !== 'symbols' || e.classList.contains('two') && chosen.style !== 'two-tone'
+  $('glass').hidden = in3d || kind === 'symbols' || !twoGlasses(); $('fill').hidden = generation !== 26 || kind !== 'icons'; $('second-said').textContent = `${$('second').value}%`
   $('strength-said').textContent = `${$('strength').value}%`; $('open-said').textContent = `${$('open').value}%`
   for (const e of document.querySelectorAll('input[type=range]')) e.style.setProperty('--part', (e.value - e.min) / (e.max - e.min))
   $('dial').style.setProperty('--turn', `${angle()}deg`); $('dial').setAttribute('aria-valuenow', angle()); $('dial').setAttribute('aria-valuetext', `${angle()} degrees`)
@@ -207,10 +234,10 @@ async function hang(w) {
 /** Shows an icon of the visitor's. */
 async function take(reading, name) {
   $('opener').close(); say('Opening…', true)
-  const icon = { name: name.replace(/(\.icon)?(\.zip)?$/i, '') || 'Untitled', own: true, file: reading }
-  try { await documentOf(icon, look) } catch (e) { console.info(e); say(`“${name}” couldn’t be opened. Choose an Icon Composer document (.icon) or a ZIP file that contains one.`); return }
-  const i = icons.findIndex(x => x.own); if (i < 0) icons.push(icon); else icons[i] = icon
-  now = icon; say(''); listIcons(); again(s => s.kind === 'look'); dress(); paint()
+  const opened = { name: name.replace(/(\.icon)?(\.zip)?$/i, '') || 'Untitled', own: true, file: reading }
+  try { await documentOf(opened, look) } catch (e) { console.info(e); say(`“${name}” couldn’t be opened. Choose an Icon Composer document (.icon) or a ZIP file that contains one.`); return }
+  const i = icons.findIndex(x => x.own); if (i < 0) icons.push(opened); else icons[i] = opened
+  show('icons', opened); say(''); listIcons(); again(s => s.kind === 'look'); dress(); paint()
 }
 async function takePicture(file) {
   let own
@@ -220,10 +247,23 @@ async function takePicture(file) {
   listWalls(walls.length); hang(ownWall)
 }
 
+/** Shows an app icon or a symbol: the one chosen last if none is given. */
+function show(what, which) {
+  if (what === 'symbols') { symbol = which ?? symbol; const flat = document.querySelector('[value="2d"]'); if (!flat.checked) { flat.checked = true; separate(false); say('') } } else icon = which ?? icon
+  kind = what; now = what === 'symbols' ? symbol : icon; document.querySelector(`[name=kind][value=${what}]`).checked = true
+}
+
 // ---- What the visitor does
 
 function listen() {
-  $('icons').addEventListener('change', e => { now = icons[Number(e.target.value)]; again(s => s.kind === 'look'); dress(); paint() })
+  $('icons').addEventListener('change', e => { show('icons', icons[Number(e.target.value)]); again(s => s.kind === 'look'); dress(); paint() })
+  $('kind').addEventListener('change', e => { show(e.target.value); again(s => s.kind === 'look'); dress(); paint() })
+  $('symbols').addEventListener('change', e => { show('symbols', symbols[Number(e.target.value)]); again(s => s.kind === 'look'); dress(); paint() })
+  const change = (k, v) => { chosen[k] = v; again(s => s.kind === 'symbol' || s.kind === 'look'); dress() }
+  $('style').addEventListener('change', e => { change('style', e.target.value); paint() })
+  $('colors').addEventListener('change', e => { change('on', e.target.value); paint() })
+  $('tones').addEventListener('change', e => { change('glass', e.target.value); paint() })
+  $('second').addEventListener('input', () => { change('second', Number($('second').value)); move() })
   $('looks').addEventListener('change', e => { choose(() => { look = e.target.value }); if (isMono(look) && !apart) hint('Drag the icon to move it over the background') })
   $('generation').addEventListener('change', e => choose(() => { generation = Number(e.target.value) }))
   $('glass').addEventListener('change', e => choose(() => { glass = e.target.value }))
@@ -270,9 +310,9 @@ function listen() {
   new ResizeObserver(() => { fit(); dress(); drawWall(); paint() }).observe(stage)
   new ResizeObserver(() => moving ? move() : paint()).observe($('panel'))
 }
-/** In a narrow window, the look stands beside the title: the controls have no room for it. */
+/** In a narrow window, the look stands beside the title, as the controls have no room for it, and the kind of icon above them. */
 function arrange() {
-  const narrow = matchMedia('(max-width: 700px)'), put = () => narrow.matches ? document.querySelector('header a').before($('generation')) : $('modes').prepend($('generation'))
+  const narrow = matchMedia('(max-width: 700px)'), put = () => { if (narrow.matches) { document.querySelector('header a').before($('generation')); $('panel').prepend($('kind')) } else { $('modes').prepend($('generation')); document.querySelector('header a').before($('kind')) } }
   narrow.addEventListener('change', put); put()
 }
 /** Tells whether a press is the second one of a double-click or a double tap. */
@@ -323,9 +363,9 @@ try {
   renderer.device.lost.then(i => { if (i.reason !== 'destroyed') say('The browser stopped rendering this page. Reload the page to continue.', true) })
   $('hdr').checked = matchMedia('(dynamic-range: high)').matches; $('bright').hidden = !$('hdr').checked
   for (const id of ['icon', 'space']) configure(large[id] = $(id).getContext('webgpu'), $('hdr').checked)
-  $('panel').hidden = false
+  $('panel').hidden = $('kind').hidden = false
   arrange(); fit()
-  listIcons(); listLooks(); dress(); listen(); listenToDrops(); paint()
+  listIcons(); listSymbols(); listColors(); listLooks(); dress(); listen(); listenToDrops(); paint()
   const own = new URLSearchParams(location.search).get('icon'); if (own) take(IconFile.at(own), own.split('/').filter(Boolean).at(-1) ?? own)
 } catch (e) {
   if (e.message !== 'no WebGPU') throw e

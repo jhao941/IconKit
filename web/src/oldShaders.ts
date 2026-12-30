@@ -36,6 +36,10 @@ fn clearOld(t: f32, y: f32, depth: f32) -> f32 {
   textureStore(out, p, vec4f(c + at(t2, p).x * u.opacity, 1));
 }
 
+// What a group leaves of the thin line around an icon in Settings.
+@group(0) @binding(12) var<uniform> hiding: f32;
+@compute @workgroup_size(8, 8) fn coverOld(@builtin(global_invocation_id) id: vec3u) { let p = vec2i(id.xy); textureStore(out, p, at(t0, p) * (1 - at(t1, p).a * hiding)); }
+
 // The icon's own shape: its rim, some light all around, and white over it where it faces the light and, less, where it faces away. \`rim\`: how
 // far it reaches in, and how strong these three are.
 struct RimOld { light: vec2f, unit: f32, glass: f32, rim: vec4f, plate: vec3f, screened: f32, tint: vec3f }   // (from \`glass\` on, but for \`rim\`: for Clear and Tinted)
@@ -47,7 +51,8 @@ fn rimmedOld(c: vec3f, d: f32, outward: vec2f, u: RimOld) -> vec3f {
   return toCoded(fromP3 * toLinear(max(inP3(k), vec3f(0))));   // (no color but Display P3's)
 }
 @compute @workgroup_size(8, 8) fn finishOld(@builtin(global_invocation_id) id: vec3u) {
-  let p = vec2i(id.xy); let a = at(t1, p).a; textureStore(out, p, vec4f(rimmedOld(at(t0, p).rgb, around(p, t2, a).depth, fromMiddle(p, t1), rimOld) * a, a));
+  let p = vec2i(id.xy); let a = at(t1, p).a; let l = at(t3, p);   // (that line lies over everything)
+  textureStore(out, p, vec4f((rimmedOld(at(t0, p).rgb, around(p, t2, a).depth, fromMiddle(p, t1), rimOld) * (1 - l.a) + l.rgb) * a, a));
 }
 
 // The glass below its icons on the Home Screen, over a background picture. (Icon Composer's is the one of iOS 27, \`pane\`.) It bends far along

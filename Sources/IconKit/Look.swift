@@ -167,19 +167,20 @@ public enum Look {
     private struct Plate: Encodable { var plate, tint: [Float] }
     /// Generation 26's. Its edges go by points; `band` and `onPale`: from, to, glow, facing and fall, in this order.
     private struct Old: Encodable { var numbers: [String: Double], edges: [OldStep], plateLight: [String: Double] }
+    /// Icons in Settings: `numbers` has the light on them in generation 26, too; `growth`: how much larger the symbol is up to these sides in points.
+    private struct Symbols: Encodable { var numbers: [String: Double], growth: [[Double]], colors: [String: [[Double]]] }
     private struct OldStep: Encodable {
-        var from: Int, reach: Double, rim, rimInDark, band, onPale: [Double]   // (the rims: all around, toward the light and away from it)
+        var from: Int, line: Double, reach: Double, rim, rimInDark, band, onPale: [Double]   // (the rims: all around, toward the light and away from it)
         init(_ from: Int) {
             func row(_ b: OldBand) -> [Double] { [b.from, b.to, b.glow, b.facing, b.fall] }
             let e = Look.oldEdges(Double(from)); self.from = from
-            reach = e.reach; rim = [e.all, e.toward, e.away]; rimInDark = [e.inDark.all, e.inDark.toward, e.inDark.away]; band = row(e.band); onPale = row(e.onPale)
+            line = e.line; reach = e.reach; rim = [e.all, e.toward, e.away]; rimInDark = [e.inDark.all, e.inDark.toward, e.inDark.away]; band = row(e.band); onPale = row(e.onPale)
         }
     }
     private struct Table: Encodable {
-        var translucency: [[Float]], numbers: [String: Double], edges: [Step], rim: [String: [RimStep]], plate: [String: Plate], lineColor: [String: [Float]], tint: [Double], old: Old
+        var translucency: [[Float]], numbers: [String: Double], edges: [Step], rim: [String: [RimStep]], plate: [String: Plate], lineColor: [String: [Float]], tint: [Double], old: Old, symbols: Symbols
     }
     /// All of this as JSON (`look.json` in the repository). What goes by the icon's size has a row for each step, from this many pixels on (`old`: points).
-    /// What only icons in Settings have in generation 26 isn't there.
     public static func json() throws -> Data {
         let steps = [256, 60, 25, 0], mono = Appearance.allCases.filter(\.isMono)
         let table = Table(
@@ -199,7 +200,11 @@ public enum Look {
                           "glow": oldGlow, "clearEdge": oldClearEdge, "paleGround": oldPaleGround, "paneBend": oldPaneBend, "paneReach": oldPaneReach, "paneCorner": oldPaneCorner,
                           "paneBlur": oldPaneBlur, "paneSharp": oldPaneSharp, "paneCore": oldPaneCore, "largest": oldLargest],
                 edges: [128, 60, 25, 0].map(OldStep.init),
-                plateLight: Dictionary(uniqueKeysWithValues: mono.map { ($0.rawValue, oldPlateLight($0)) })))
+                plateLight: Dictionary(uniqueKeysWithValues: mono.map { ($0.rawValue, oldPlateLight($0)) })),
+            symbols: Symbols(
+                numbers: ["page": page, "plainBelow": symbolSteps[2], "oldPale": oldPale, "oldBlackLine": oldBlackLine, "oldWhiteLine": oldWhiteLine, "oldDarkGround": oldDarkGround],
+                growth: symbolSteps.prefix(2).map { [$0, symbolGrowth($0)] },
+                colors: Dictionary(uniqueKeysWithValues: IconColor.presets.map { ($0.name, [$0.color.light, $0.color.dark].map { c in [c.r, c.g, c.b].map { ($0 * 255).rounded() } }) })))
         let coder = JSONEncoder()
         coder.outputFormatting = [.prettyPrinted, .sortedKeys]
         // (Rows of numbers on one line.)
