@@ -29,12 +29,12 @@ struct Artwork {
     }
     /// A layer's symbol for an icon of `n` pixels, and where that lies on the canvas.
     private static func symbol(_ l: IconDocument.Layer, in g: IconDocument.Group, _ n: Int) -> (SymbolPicture, CGRect)? {
-        guard let s = l.symbol, let p = SymbolPicture.of(s.name, s.weight, for: s.points * l.scale * g.scale * Double(n) / IconDocument.canvas) else { return nil }
+        guard let s = l.symbol, let p = SymbolPicture.of(s.name, s.bundle, s.weight, for: s.points * l.scale * g.scale * Double(n) / IconDocument.canvas) else { return nil }
         let k = s.points * l.scale * g.scale / p.points, middle = IconDocument.canvas / 2
         return (p, CGRect(x: middle + l.offset.x * g.scale + g.offset.x - p.middle.x * k, y: middle + l.offset.y * g.scale + g.offset.y - p.middle.y * k, width: Double(p.width) * k, height: Double(p.height) * k))
     }
     private static func extent(_ source: Source, _ frame: CGRect, _ l: IconDocument.Layer) -> CGRect {
-        guard source.vector != nil, let d = l.fillsShapes ? source.drawnFilled : source.drawn else { return frame }
+        guard source.vector != nil, let d = l.fillsShapes ? source.drawnFilled : l.tone.map({ source.drawn($0) }) ?? source.drawn else { return frame }
         return CGRect(x: frame.minX + d.minX * frame.width, y: frame.minY + d.minY * frame.height, width: d.width * frame.width, height: d.height * frame.height)
     }
     /// The part of the canvas a layer has anything on. (A bitmap's extent is its whole frame, however much of that is empty.)
@@ -55,14 +55,16 @@ struct Artwork {
         c.interpolationQuality = .high
         // (To a layer with a fill of its own an SVG is only a shape: its opacities don't count.)
         let colors = l.fill.colors(look), own = colors == nil, filled = l.fillsShapes && source?.vector != nil, partlyClear = own && (filled || source?.vector?.partlyClear == true)
-        let reach = SVG.Reach(unit: unit), solid = filled ? SVG.Reading.filled(reach) : .shape
+        let reach = SVG.Reach(unit: unit), solid = filled ? SVG.Reading.filled(reach) : l.tone.map { .tone($0, clear: false) } ?? .shape
+        // (A layer of one tone can stay as clear as it is in the file.)
+        let asInFile = l.keepsOpacity ? l.tone.map { SVG.Reading.tone($0, clear: true) } : nil
         func draw(_ c: CGContext, _ reading: SVG.Reading) {
             symbol?.0.draw(in: c, page)
             source?.draw(in: c, page, reading)
             if reading.fills { Self.cut(c, reach) }
             if source?.vector != nil { Self.crop(c, frame, unit) }   // An SVG ends where its page does.
         }
-        draw(c, own ? (grey && look != .ios26 ? .grey : .own) : solid)   // (generation 26 makes an SVG grey only once it is drawn)
+        draw(c, own ? (grey && look != .ios26 ? .grey : .own) : asInFile ?? solid)   // (generation 26 makes an SVG grey only once it is drawn)
         let beyond = [-frame.minY * unit, frame.maxX * unit - Double(n), frame.maxY * unit - Double(n), -frame.minX * unit]
         ends = SIMD4(beyond.map { $0 < -0.01 ? 0 : n < 256 && source?.vector != nil && $0 < 0.37 ? Float(0.5 + max($0 - 0.2, 0) * 1.5) : -1 })
         let extent = source.map { Self.extent($0, frame, l) } ?? frame
@@ -72,8 +74,8 @@ struct Artwork {
             if grey { a = Colors.grey(a); b = Colors.grey(b) }
             let (from, to) = l.fill.span(look); var start = CGPoint(x: 0.5, y: from), stop = CGPoint(x: 0.5, y: to)
             if case .gradient(_, _, let s, let e) = l.fill { start = s; stop = e }
-            if min(a.a, b.a) < 1, let k = Self.canvas(n), let i = c.makeImage() {
-                k.draw(i, in: CGRect(x: 0, y: 0, width: n, height: n))
+            if asInFile != nil || min(a.a, b.a) < 1, let k = Self.canvas(n), let i = c.makeImage() {
+                if asInFile != nil { draw(k, solid) } else { k.draw(i, in: CGRect(x: 0, y: 0, width: n, height: n)) }
                 k.setBlendMode(.sourceIn)
                 Self.paint(k, RGBA(a.r, a.g, a.b), RGBA(b.r, b.g, b.b), extent, start, stop, unit, eased: true)
                 shape = k; caster = k
@@ -238,6 +240,15 @@ struct Artwork {
         /// The same with the shapes that have no fill.
         var drawnFilled: CGRect? { lock.lock(); defer { lock.unlock() }; if foundFilled == nil { foundFilled = .some(bounds(fills: true)) }; return foundFilled! }
         private var foundFilled: CGRect??
+        /// The part of an SVG's page with anything of one tone, a little more rather than less. nil: it has nothing of it.
+        func drawn(_ tone: SVG.Tone) -> CGRect? {
+            lock.lock(); defer { lock.unlock() }
+            if let b = tones[tone] { return b }
+            let b = vector == nil ? nil : bounds(.tone(tone, clear: false))
+            tones[tone] = .some(b)
+            return b
+        }
+        private var tones: [SVG.Tone: CGRect?] = [:]
         /// The part of a bitmap that isn't empty, in shares of it, y down, a little more rather than less. nil: it is empty.
         var filled: CGRect? { lock.lock(); defer { lock.unlock() }; if part == nil { part = .some(solid()) }; return part! }
         private var part: CGRect??
@@ -278,12 +289,12 @@ struct Artwork {
             vector?.draw(in: c, page, reading)
         }
 
-        private func bounds(fills: Bool = false) -> CGRect? {
+        private func bounds(fills: Bool = false, _ reading: SVG.Reading? = nil) -> CGRect? {
             let n = 512
             guard let c = Artwork.canvas(n) else { return nil }
             // Shapes that can't be seen (opacity 0, as SF Symbols have for their page) count as well.
             let reach = SVG.Reach(fills: fills), side = Double(n)
-            draw(in: c, CGRect(x: 0, y: 0, width: n, height: n), .everything(reach))
+            draw(in: c, CGRect(x: 0, y: 0, width: n, height: n), reading ?? .everything(reach))
             guard let p = c.data?.assumingMemoryBound(to: Half.self) else { return nil }
             var x0 = n, y0 = n, x1 = -1, y1 = -1
             for y in 0..<n { for x in 0..<n where p[(y * n + x) * 4 + 3] > 0.02 { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y) } }

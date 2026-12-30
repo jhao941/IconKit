@@ -18,6 +18,7 @@ system, and which rules of the system’s renderer it follows.
 | `web/src/shaders.ts`, `web/src/stackShaders.ts` | The WebGPU shaders |
 | `web/src/oldShaders.ts`, `web/src/oldStackShaders.ts` | Those for the look of iOS 26 |
 | `Demo` | The demo app for iPhone, iPad and Mac. It uses the icons and photos in `web/demo` |
+| `Demo/IconKitDemo/Kubai` | SVG files from Kubai Icons for the demo app, with their license |
 | `web/demo` | The web demo, with its example icons and background photos |
 | `web/tools` | Tools that build, serve and compare the web version |
 
@@ -152,6 +153,18 @@ an automatic gradient.
 Apple sets the size and position of some 650 symbols by hand. `Look.symbolSize` and
 `Look.symbolShift` are formulas that come close to them. Don’t add Apple’s table to
 this repository.
+
+The system doesn’t make such icons from SVG files, so these rules are IconKit’s own:
+
+- The page of the file takes up 73% of the icon (`Look.page`). With it, the longest side of
+  a typical icon in Kubai’s line set takes up 67% of the icon, and in its two-tone set
+  64%. For 32 common SF Symbols, it’s also 67% (medians).
+- A shape belongs to the second tone if less than 99% of it can be seen, by its own opacity,
+  those of the groups around it, and that of its color. Masks and clips don’t count for this.
+- Small icons follow the rules above: they grow up to 26 points and have no highlights
+  below 48.
+- With `.layered`, the tones are in two groups. In one group, the glass of the first tone
+  would hide the second (see “Glass in one group”) and look darker.
 
 **Highlights.** Highlights are up to 1.2 times as bright as white. In iOS 26, macOS 26 or
 later, `IconView` shows them on HDR displays; to turn this off, use

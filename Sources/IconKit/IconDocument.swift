@@ -94,10 +94,12 @@ public enum Fill: Equatable, Sendable {
 
 /// An Icon Composer document in one appearance, ready to draw.
 public struct IconDocument: Sendable {
-    /// An SF Symbol as a layer's artwork, by its visual centre and a point size in canvas units.
+    /// A symbol as a layer's artwork, by its visual centre and a point size in canvas units. `bundle`: whose asset catalog it is in; nil: an
+    /// SF Symbol of the system.
     public struct Symbol: Hashable, Sendable {
         public var name: String, points: Double, weight: SymbolIcon.Weight
-        public init(name: String, points: Double, weight: SymbolIcon.Weight = .regular) { self.name = name; self.points = points; self.weight = weight }
+        public var bundle: Bundle?
+        public init(name: String, bundle: Bundle? = nil, points: Double, weight: SymbolIcon.Weight = .regular) { self.name = name; self.bundle = bundle; self.points = points; self.weight = weight }
     }
     public struct Layer: Sendable {
         public var name = "", image: URL?
@@ -105,6 +107,8 @@ public struct IconDocument: Sendable {
         public var visible = true, opacity = 1.0, blend = BlendMode.normal, fill = Fill.artwork, glass = true
         public var offset = CGPoint.zero, scale = 1.0   // from the canvas's middle, y down
         var fillsShapes = false                         // whether every shape in its SVG counts as filled
+        var tone: SVG.Tone?                             // only that part of its SVG
+        var keepsOpacity = false                        // whether that is as clear as in the file, whatever its fill
         var ownDark: Set<String> = []                   // the keys with a value for Dark
         var isVector: Bool { symbol != nil || image?.pathExtension.lowercased() == "svg" }
     }

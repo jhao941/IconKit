@@ -1,24 +1,49 @@
 import IconKit
 import SwiftUI
 
-/// An icon like those in Settings, from an SF Symbol and a color.
+/// An icon like those in Settings, from a symbol or an SVG file and a color.
 struct SymbolPage: View {
-    @State private var symbol = "wifi"
+    @State private var picture = SymbolPicture.symbol("wifi")
     @State private var background = "blue"
     @State private var symbolColor = "blue"
     @State private var weight = SymbolIcon.Weight.regular
     @State private var scale = 1.0
+    @State private var glass = SymbolIcon.Glass.combined
+    /// nil: as in the file.
+    @State private var secondaryOpacity: Double?
     @State private var style = IconStyle(appearance: .light)
     @AppStorage(.look) private var look = Generation.ios27
 
     var body: some View {
         DemoPage {
-            SymbolStage(icon: icon(symbol), look: look, style: $style)
+            SymbolStage(icon: icon(picture), look: look, style: $style)
         } controls: {
             LookSection(hasFiles: false)
-            Section("Symbol") {
-                SymbolField(symbol: $symbol)
-                SymbolGrid(selection: $symbol, look: look, icon: icon)
+            Section("SF Symbols") {
+                SymbolField(picture: $picture)
+                PictureGrid(pictures: SymbolPicture.symbols, selection: $picture, look: look, icon: icon)
+            }
+            Section {
+                PictureGrid(pictures: SymbolPicture.lines, selection: $picture, look: look, icon: icon)
+                PictureGrid(pictures: SymbolPicture.twoTones, selection: $picture, look: look, icon: icon)
+            } header: {
+                Text("SVG Files")
+            } footer: {
+                Text("Line and two-tone icons from [Kubai Icons](https://github.com/kubai087/kubai-icons).")
+            }
+            if picture.hasTwoTones {
+                Section {
+                    Picker("Glass", selection: $glass) {
+                        ForEach(SymbolIcon.Glass.allCases, id: \.self) { Text($0.name).tag($0) }
+                    }
+                    LabeledSlider("Second Tone", value: Binding { secondaryOpacity ?? SymbolPicture.opacityInFiles } set: { secondaryOpacity = $0 })
+                } header: {
+                    Text("Two Tones")
+                } footer: {
+                    if look == .ios27 {
+                        Text("Icons smaller than 48 points have no highlights, so the kinds of glass look almost the same there.")
+                    }
+                }
             }
             Section("Color") {
                 ColorGrid(selection: $background)
@@ -29,19 +54,55 @@ struct SymbolPage: View {
                 }
             }
             AppearanceSection(style: $style) { appearance in
-                IconView(icon(symbol), appearance: appearance, generation: look, tint: style.tint)
+                IconView(icon(picture), appearance: appearance, generation: look, tint: style.tint)
             }
             Section {
-                Picker("Weight", selection: $weight) {
-                    ForEach(SymbolIcon.Weight.allCases, id: \.self) { Text($0.name).tag($0) }
+                if case .symbol = picture {
+                    Picker("Weight", selection: $weight) {
+                        ForEach(SymbolIcon.Weight.allCases, id: \.self) { Text($0.name).tag($0) }
+                    }
                 }
                 LabeledSlider("Symbol Size", value: $scale, in: 0.5...1.5)
             }
         }
     }
 
-    private func icon(_ symbol: String) -> SymbolIcon {
-        SymbolIcon(symbol, on: IconColor.named(background), color: background == "white" ? IconColor.named(symbolColor) : .white, weight: weight, scale: scale)
+    private func icon(_ picture: SymbolPicture) -> SymbolIcon {
+        let color = background == "white" ? IconColor.named(symbolColor) : .white
+        return switch picture {
+        case .symbol(let name): SymbolIcon(name, on: IconColor.named(background), color: color, weight: weight, scale: scale)
+        case .file(let url): SymbolIcon(svg: url, on: IconColor.named(background), color: color, glass: glass, secondaryOpacity: secondaryOpacity, scale: scale)
+        }
+    }
+}
+
+/// What is on the icon.
+private enum SymbolPicture: Hashable {
+    case symbol(String), file(URL)
+
+    var name: String {
+        switch self {
+        case .symbol(let name): name
+        case .file(let url): url.deletingPathExtension().lastPathComponent
+        }
+    }
+    var hasTwoTones: Bool { name.hasSuffix("two-tone") }
+
+    static let symbols = [
+        "wifi", "airplane", "antenna.radiowaves.left.and.right", "battery.100percent", "bell.badge.fill", "speaker.wave.3.fill",
+        "moon.fill", "hourglass", "gear", "accessibility", "sun.max.fill", "hand.raised.fill",
+        "lock.fill", "key.fill", "photo.fill", "camera.fill", "music.note", "gamecontroller.fill",
+        "house.fill", "heart.fill", "cloud.fill", "envelope.fill", "calendar", "magnifyingglass",
+    ].map(Self.symbol)
+    static let lines = files("line")
+    static let twoTones = files("two-tone")
+    /// How opaque the lighter shapes in the two-tone files are.
+    static let opacityInFiles = 0.4
+
+    private static func files(_ style: String) -> [Self] {
+        ["wifi", "bell", "lock", "settings", "folder", "camera", "calendar", "cloud", "heart", "mail", "map-pin", "globe"].map { name in
+            .file(Bundle.main.url(forResource: "\(name)-\(style)", withExtension: "svg")!)
+        }
     }
 }
 
@@ -72,39 +133,33 @@ private struct SymbolStage: View {
     }
 }
 
-private struct SymbolGrid: View {
-    @Binding var selection: String
+private struct PictureGrid: View {
+    let pictures: [SymbolPicture]
+    @Binding var selection: SymbolPicture
     let look: Generation
-    let icon: (String) -> SymbolIcon
-
-    private static let symbols = [
-        "wifi", "airplane", "antenna.radiowaves.left.and.right", "battery.100percent", "bell.badge.fill", "speaker.wave.3.fill",
-        "moon.fill", "hourglass", "gear", "accessibility", "sun.max.fill", "hand.raised.fill",
-        "lock.fill", "key.fill", "photo.fill", "camera.fill", "music.note", "gamecontroller.fill",
-        "house.fill", "heart.fill", "cloud.fill", "envelope.fill", "calendar", "magnifyingglass",
-    ]
+    let icon: (SymbolPicture) -> SymbolIcon
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 4) {
-            ForEach(Self.symbols, id: \.self) { symbol in
-                Button { selection = symbol } label: {
-                    IconView(icon(symbol), generation: look)
+            ForEach(pictures, id: \.self) { picture in
+                Button { selection = picture } label: {
+                    IconView(icon(picture), generation: look)
                         .frame(width: 34, height: 34)
                         .padding(5)
-                        .background(symbol == selection ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 12))
+                        .background(picture == selection ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 12))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(symbol)
-                .accessibilityAddTraits(symbol == selection ? .isSelected : [])
+                .accessibilityLabel(picture.name)
+                .accessibilityAddTraits(picture == selection ? .isSelected : [])
             }
         }
     }
 }
 
-/// Takes the name of any symbol, and keeps the last one the system has.
+/// Takes the name of any symbol, and keeps the last one the system has. It is empty while an SVG file is on the icon.
 private struct SymbolField: View {
-    @Binding var symbol: String
+    @Binding var picture: SymbolPicture
     @State private var text = ""
     @State private var selection: TextSelection?
     @FocusState private var isFocused: Bool
@@ -130,9 +185,11 @@ private struct SymbolField: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .onChange(of: symbol, initial: true) { text = symbol }
+        .onChange(of: picture, initial: true) {
+            if case .symbol(let name) = picture { text = name } else { text = "" }
+        }
         .onChange(of: isFocused) { if isFocused { selection = TextSelection(range: text.startIndex..<text.endIndex) } }
-        .onChange(of: text) { if !text.isEmpty, !isUnknown { symbol = text } }
+        .onChange(of: text) { if !text.isEmpty, !isUnknown { picture = .symbol(text) } }
     }
 }
 
@@ -171,6 +228,17 @@ private extension IconColor {
     static let names = presets.map(\.name)
 
     static func named(_ name: String) -> IconColor { presets.first { $0.name == name }?.color ?? .blue }
+}
+
+private extension SymbolIcon.Glass {
+    var name: LocalizedStringKey {
+        switch self {
+        case .combined: "One Piece"
+        case .layered: "Layered"
+        case .primaryOnly: "First Tone Only"
+        case .none: "None"
+        }
+    }
 }
 
 private extension SymbolIcon.Weight {

@@ -6,35 +6,71 @@ import AppKit
 import UIKit
 #endif
 
-/// An icon like those in Settings: an SF Symbol on a colour.
+/// An icon like those in Settings: a symbol on a colour, from SF Symbols, an asset catalog or an SVG file.
 ///
 ///     IconView(SymbolIcon("wifi", on: .blue)).frame(width: 29, height: 29)
+///     IconView(SymbolIcon("my.symbol", bundle: .main, on: .orange))
+///     IconView(SymbolIcon(svg: url, on: .cyan, glass: .layered))
 ///
 /// Not for an app's own icon or logo: the license of SF Symbols doesn't allow that.
 public struct SymbolIcon: Hashable, Sendable {
-    /// Its name as the SF Symbols app shows it.
+    /// Its name as the SF Symbols app shows it, or in the asset catalog. Empty for an SVG file.
     public var symbol: String
+    /// Whose asset catalog the symbol is in (a Symbol Image Set). nil: it is one of the system's.
+    public var bundle: Bundle?
+    /// A file in place of a symbol. Only its shapes count, not their colours: what is opaque has the symbol's colour, what is partly clear is
+    /// the second tone, below it. Its page takes 73% of the icon and lies in the middle, so the margins and the balance are the file's own.
+    public var svg: URL?
     public var background: IconColor, color: IconColor
-    /// How thick its strokes are. The system uses `regular` for nearly all of its own icons, but draws some thin outlines, such as `lock`, a little thicker.
+    /// Which parts of it are glass.
+    public var glass = Glass.combined
+    /// How opaque the second tone of an SVG file is. nil: as in the file.
+    public var secondaryOpacity: Double?
+    /// How thick a symbol's strokes are; an SVG file has its own. The system uses `regular` for nearly all of its own icons, but draws some thin outlines, such as `lock`, a little thicker.
     public var weight = Weight.regular
     /// How much larger the symbol is than by itself, and where its middle is from there, in shares of the icon's side, y down.
     public var scale = 1.0, offset = CGPoint.zero
 
+    /// The parts of an icon that are glass. A symbol has only one part, and so does an SVG file of one tone: there the first three look the same.
+    public enum Glass: String, CaseIterable, Hashable, Sendable {
+        /// Both tones are one piece, with light along its outer edges. In the look of iOS 26 every layer has its own light, so it is close to `layered`.
+        case combined
+        /// Each tone is a piece of its own.
+        case layered
+        /// The opaque tone is glass, the partly clear one below it is flat.
+        case primaryOnly
+        /// All of it is flat.
+        case none
+    }
+
+    /// `bundle`: whose asset catalog the symbol is in; nil: it is one of the system's.
     /// In Dark the symbol takes the background's colour, but for a white or black background; in Clear and Tinted it is white.
-    public init(_ symbol: String, on background: IconColor, color: IconColor = .white, weight: Weight = .regular, scale: Double = 1, offset: CGPoint = .zero) {
-        self.symbol = symbol; self.background = background; self.color = color; self.weight = weight; self.scale = scale; self.offset = offset
+    public init(_ symbol: String, bundle: Bundle? = nil, on background: IconColor, color: IconColor = .white, weight: Weight = .regular, scale: Double = 1, offset: CGPoint = .zero, glass: Glass = .combined) {
+        self.symbol = symbol; self.bundle = bundle; self.glass = glass; self.background = background; self.color = color; self.weight = weight; self.scale = scale; self.offset = offset
+    }
+
+    /// An SVG file, such as one of an icon set. The colours are as for a symbol.
+    public init(svg: URL, on background: IconColor, color: IconColor = .white, glass: Glass = .combined, secondaryOpacity: Double? = nil, scale: Double = 1, offset: CGPoint = .zero) {
+        self.init("", on: background, color: color, scale: scale, offset: offset, glass: glass)
+        self.svg = svg; self.secondaryOpacity = secondaryOpacity
     }
 
     /// The weights of SF Symbols.
     public enum Weight: String, CaseIterable, Hashable, Sendable { case ultraLight, thin, light, regular, medium, semibold, bold, heavy, black }
 
-    /// Whether this system has the symbol. Without it the icon is only its background.
-    public var isAvailable: Bool { SymbolPicture.shape(symbol, weight) != nil }
+    /// Whether there is such a symbol, or anything in the file. Without it the icon is only its background.
+    public var isAvailable: Bool { svg.map { !Self.tones($0).isEmpty } ?? (SymbolPicture.shape(symbol, bundle, weight) != nil) }
+
+    /// The tones a file has, bottom to top. (With nothing opaque in it all of it is the first.)
+    static func tones(_ svg: URL) -> [SVG.Tone] {
+        guard let s = Artwork.Source.of(svg), s.vector != nil else { return [] }
+        return [.secondary, .primary].filter { s.drawn($0) != nil }
+    }
 
     /// How large the symbol is (its point size) and where its visual centre is from the icon's middle, in shares of the icon's side, for an
     /// icon of `side` points.
     func place(_ side: Double) -> (points: Double, middle: CGPoint)? {
-        guard let s = SymbolPicture.shape(symbol, weight) else { return nil }
+        guard let s = SymbolPicture.shape(symbol, bundle, weight) else { return nil }
         let points = Look.symbolSize(s.width, s.height) * Look.symbolGrowth(side)
         // (A symbol lies by its visual centre, which leaves out a badge; one that then lies far to a side is moved back part of the way.)
         return (points * scale, CGPoint(x: Look.symbolShift(s.midX * points, 0) + offset.x, y: Look.symbolShift(s.midY * points, 1) + offset.y))
@@ -96,27 +132,51 @@ extension IconDocument {
         default: color = RGBA(1, 1, 1)
         }
         var group = Group()
-        group.name = icon.symbol
+        group.name = icon.svg?.deletingPathExtension().lastPathComponent ?? icon.symbol
         group.individual = false
         if generation == .ios26 { group.translucency = 0.1; group.shadowOpacity = 0.2 }   // (whatever its size)
         else if let points, points < Look.symbolSteps[2] { group.specular = .off; group.translucency = 0.1 }
-        if let place = icon.place(points ?? .infinity) {
+        var groups = [group]
+        if let svg = icon.svg { groups = Self.groups(icon, svg, group, color, points) }
+        else if let place = icon.place(points ?? .infinity) {
             var layer = Layer()
             layer.name = icon.symbol
-            layer.symbol = Symbol(name: icon.symbol, points: place.points * Self.canvas, weight: icon.weight)
+            layer.symbol = Symbol(name: icon.symbol, bundle: icon.bundle, points: place.points * Self.canvas, weight: icon.weight)
             layer.offset = CGPoint(x: place.middle.x * Self.canvas, y: place.middle.y * Self.canvas)
             layer.fill = .solid(color)
-            group.layers = [layer]
+            layer.glass = icon.glass != .none
+            groups[0].layers = [layer]
         }
-        self.init(appearance: appearance, background: appearance == .dark ? .systemDark : .automaticGradient(icon.background.light), groups: [group])
+        self.init(appearance: appearance, background: appearance == .dark ? .systemDark : .automaticGradient(icon.background.light), groups: groups)
         self.generation = generation
         self.place = place
         isInSettings = true
         highDynamicRange = generation == .ios26
     }
+
+    /// The tones of an SVG file as layers, in one group like `group` or, for `layered`, in one each: glass hides other glass in its group, but
+    /// through that of another group the tone below shows, which makes the upper one brighter.
+    private static func groups(_ icon: SymbolIcon, _ svg: URL, _ group: Group, _ color: RGBA, _ points: Double?) -> [Group] {
+        let all = SymbolIcon.tones(svg), tones = all.filter { $0 == .primary || all.count == 1 || icon.secondaryOpacity.map { $0 > 0 } ?? true }, size = Artwork.Source.of(svg)?.size ?? .zero, side = max(size.width, size.height)
+        let layers = tones.map { tone in
+            var layer = Layer(), fill = color
+            layer.name = tone == .primary ? "primary" : "secondary"
+            layer.image = svg
+            layer.scale = Look.page * Look.symbolGrowth(points ?? .infinity) * icon.scale * canvas / side
+            layer.offset = CGPoint(x: icon.offset.x * canvas, y: icon.offset.y * canvas)
+            if all.count > 1 {
+                layer.tone = tone
+                if tone == .secondary { if let o = icon.secondaryOpacity { fill.a *= min(max(o, 0), 1) } else { layer.keepsOpacity = true } }
+            }
+            layer.fill = .solid(fill)
+            layer.glass = icon.glass != .none && (icon.glass != .primaryOnly || tone == .primary || all.count == 1)
+            return layer
+        }
+        return (icon.glass == .layered ? layers.map { [$0] } : [layers]).map { var g = group; g.layers = $0; return g }
+    }
 }
 
-/// An SF Symbol as the share of each pixel it covers, cut to what isn't empty.
+/// A symbol as the share of each pixel it covers, cut to what isn't empty.
 final class SymbolPicture: @unchecked Sendable {   // (nothing in it changes)
     let cover: [UInt8], width: Int, height: Int
     /// Its visual centre from the picture's top left corner. The system goes by it wherever a symbol stands beside others: the middle of its
@@ -127,40 +187,41 @@ final class SymbolPicture: @unchecked Sendable {   // (nothing in it changes)
 
     private static let kept: NSCache<NSString, SymbolPicture> = { let c = NSCache<NSString, SymbolPicture>(); c.totalCostLimit = 16 << 20; return c }()
     private static let lock = NSLock()
-    private struct Kind: Hashable { let name: String, weight: SymbolIcon.Weight }
+    private struct Kind: Hashable { let name: String, bundle: Bundle?, weight: SymbolIcon.Weight }
     nonisolated(unsafe) private static var shapes: [Kind: CGRect?] = [:]
 
     /// The symbol's box about its visual centre at a point size of 1, y down.
-    static func shape(_ name: String, _ weight: SymbolIcon.Weight) -> CGRect? {
-        let kind = Kind(name: name, weight: weight)
+    static func shape(_ name: String, _ bundle: Bundle?, _ weight: SymbolIcon.Weight) -> CGRect? {
+        let kind = Kind(name: name, bundle: bundle, weight: weight)
         if let s = lock.withLock({ shapes[kind] }) { return s }
-        let s = of(name, weight, 512)?.box
+        let s = of(name, bundle, weight, 512)?.box
         lock.withLock { shapes[kind] = .some(s) }
         return s
     }
 
     /// One with at least two pixels for each it is drawn on, where `points` is its size there (but up to 2048).
-    static func of(_ name: String, _ weight: SymbolIcon.Weight, for points: Double) -> SymbolPicture? {
+    static func of(_ name: String, _ bundle: Bundle?, _ weight: SymbolIcon.Weight, for points: Double) -> SymbolPicture? {
         var size = 256.0
         while size < points * 2, size < 2048 { size *= 2 }
-        return of(name, weight, size)
+        return of(name, bundle, weight, size)
     }
-    private static func of(_ name: String, _ weight: SymbolIcon.Weight, _ points: Double) -> SymbolPicture? {
-        let key = "\(name) \(weight) \(points)" as NSString
+    private static func of(_ name: String, _ bundle: Bundle?, _ weight: SymbolIcon.Weight, _ points: Double) -> SymbolPicture? {
+        let key = "\(name) \(weight) \(points) \(bundle?.bundlePath ?? "")" as NSString
         if let p = kept.object(forKey: key) { return p }
-        guard let p = SymbolPicture(name, weight, points) else { return nil }
+        guard let p = SymbolPicture(name, bundle, weight, points) else { return nil }
         kept.setObject(p, forKey: key, cost: p.cover.count)
         return p
     }
 
-    private init?(_ name: String, _ weight: SymbolIcon.Weight, _ points: Double) {
+    private init?(_ name: String, _ bundle: Bundle?, _ weight: SymbolIcon.Weight, _ points: Double) {
         let room = 4.0
         #if os(macOS)
-        guard let i = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: points, weight: weight.system, scale: .medium)) else { return nil }
+        guard let found = bundle.map({ $0.image(forResource: name) }) ?? NSImage(systemSymbolName: name, accessibilityDescription: nil), let i = found.withSymbolConfiguration(.init(pointSize: points, weight: weight.system, scale: .medium)),
+              i.size != found.size else { return nil }   // (another picture than a symbol has one size)
         let size = i.size, at = CGPoint(x: i.alignmentRect.midX, y: size.height - i.alignmentRect.midY)
         #else
         let one = UITraitCollection(displayScale: 1)
-        guard let i = UIImage(systemName: name, compatibleWith: one)?.applyingSymbolConfiguration(.init(pointSize: points, weight: weight.system, scale: .medium)) else { return nil }
+        guard let found = bundle.map({ UIImage(named: name, in: $0, compatibleWith: one) }) ?? UIImage(systemName: name, compatibleWith: one), found.isSymbolImage, let i = found.applyingSymbolConfiguration(.init(pointSize: points, weight: weight.system, scale: .medium)) else { return nil }
         let size = i.size, at = CGPoint(x: (i.alignmentRectInsets.left + size.width - i.alignmentRectInsets.right) / 2, y: size.height - (i.baselineOffsetFromBottom ?? 0) - UIFont.systemFont(ofSize: points).capHeight / 2)
         #endif
         let w = Int(size.width.rounded(.up) + 2 * room), h = Int(size.height.rounded(.up) + 2 * room), page = CGRect(x: room, y: room, width: size.width, height: size.height)

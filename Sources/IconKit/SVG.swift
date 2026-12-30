@@ -21,9 +21,13 @@ final class SVG: @unchecked Sendable {
         case filled(Reach)
         /// Shapes at opacity 0 as well. Notes how far they reach.
         case everything(Reach)
+        /// Only the shapes of one tone, opaque or, if `clear`, as clear as they are in the file.
+        case tone(Tone, clear: Bool)
 
         var fills: Bool { if case .filled = self { true } else { false } }
     }
+    /// What a file of two tones is told apart by: `primary` is what is opaque, `secondary` whatever is partly clear.
+    enum Tone: Hashable, Sendable { case primary, secondary }
     /// The box around everything drawn, in the context's own points.
     final class Reach: Equatable {
         var box = CGRect.null
@@ -84,6 +88,7 @@ final class SVG: @unchecked Sendable {
         guard depth < 64, Self.seen.contains(e.name) else { return }
         var s = above
         s.take(e)
+        s.seen *= min(max(e.number("opacity") ?? 1, 0), 1)
         c.saveGState()
         defer { c.restoreGState() }
         if let clip = target(e.own["clip-path"]) { self.clip(c, to: clip, of: e) }
@@ -104,7 +109,7 @@ final class SVG: @unchecked Sendable {
         case "svg":
             c.translateBy(x: e.length("x", of: size.width) ?? 0, y: e.length("y", of: size.height) ?? 0)
             inner(e, e, s, in: c, reading, depth)
-        case "image": picture(e, in: c, reading)
+        case "image": if Self.has(s.seen, reading) { picture(e, in: c, reading) }
         default:
             if case .filled(let reach) = reading, let path = e.path {
                 let whole = Self.reach(path, s, in: c)
@@ -141,13 +146,30 @@ final class SVG: @unchecked Sendable {
         } else {
             var fill = s.fill
             if case .everything(let reach) = reading, reach.fills, case .none = fill { fill = .color(RGBA(0, 0, 0)) }
-            paint(fill, Self.opacity(s.fillOpacity, reading), path.boundingBoxOfPath, in: c, reading, rule) { c.addPath(path) }
+            if has(fill, s.seen * s.fillOpacity, reading) { paint(fill, Self.opacity(s.fillOpacity, reading), path.boundingBoxOfPath, in: c, reading, rule) { c.addPath(path) } }
         }
         guard s.width > 0 else { return }
         if case .none = s.stroke { return }
         let line = (s.dash.isEmpty ? path : path.copy(dashingWithPhase: s.dashPhase, lengths: s.dash)).copy(strokingWithWidth: s.width, lineCap: s.cap, lineJoin: s.join, miterLimit: s.miter)
         if reading.fills { c.addPath(line); c.fillPath(); return }
+        guard has(s.stroke, s.seen * s.strokeOpacity, reading) else { return }
         paint(s.stroke, Self.opacity(s.strokeOpacity, reading), line.boundingBoxOfPath, in: c, reading, .winding) { c.addPath(line) }
+    }
+
+    /// Whether something that can be seen this much belongs to the tone that is read, if one is.
+    private static func has(_ seen: Double, _ reading: Reading) -> Bool {
+        guard case .tone(let tone, _) = reading else { return true }
+        return (seen > 0.99) == (tone == .primary)
+    }
+    private func has(_ p: Paint, _ seen: Double, _ reading: Reading) -> Bool {
+        guard case .tone = reading else { return true }
+        var most = 1.0
+        switch p {
+        case .none: return false
+        case .color(let c): most = c.a
+        case .server(let id): if let g = ids[id] { most = stops(g, 1, .own).map(\.opacity).max() ?? 1 }   // (as its most opaque stop)
+        }
+        return Self.has(seen * most, reading)
     }
 
     /// The box around a shape and its stroke, in the context's points. `unit`: the stroke is as wide as the file has it, in these units.
@@ -262,7 +284,7 @@ final class SVG: @unchecked Sendable {
         if m.own["maskContentUnits"] == "objectBoundingBox", let b = extent(e) { k.concatenate(CGAffineTransform(a: b.width, b: 0, c: 0, d: b.height, tx: b.minX, ty: b.minY)) }
         var s = Style()
         s.take(m)
-        for child in m.children { draw(child, s, in: k, reading == .grey ? .own : reading.fills ? .shape : reading, depth + 1) }
+        for child in m.children { draw(child, s, in: k, Self.inMask(reading), depth + 1) }
         guard let p = k.data?.assumingMemoryBound(to: Half.self) else { return nil }
         for q in stride(from: 0, to: k.bytesPerRow / 2 * k.height, by: 4) where p[q + 3] > 0 {
             let a = Double(p[q + 3]), y = 0.2225 * Colors.light(Double(p[q]) / a) + 0.7169 * Colors.light(Double(p[q + 1]) / a) + 0.0606 * Colors.light(Double(p[q + 2]) / a)
@@ -270,6 +292,15 @@ final class SVG: @unchecked Sendable {
             p[q] = 0; p[q + 1] = 0; p[q + 2] = 0
         }
         return k.makeImage()
+    }
+
+    /// (A mask counts whole, whichever tone it cuts.)
+    private static func inMask(_ reading: Reading) -> Reading {
+        switch reading {
+        case .grey, .tone: .own
+        case .filled: .shape
+        default: reading
+        }
     }
 
     /// The box around an element's shapes, in its own units.
@@ -289,8 +320,8 @@ final class SVG: @unchecked Sendable {
 
     private static func opacity(_ v: Double, _ reading: Reading) -> Double {
         switch reading {
-        case .own, .grey: min(max(v, 0), 1)
-        case .shape, .filled: v > 0 ? 1 : 0
+        case .own, .grey, .tone(_, clear: true): min(max(v, 0), 1)
+        case .shape, .filled, .tone: v > 0 ? 1 : 0
         case .everything: 1
         }
     }
@@ -315,7 +346,7 @@ final class SVG: @unchecked Sendable {
     /// The stops as the system mixes them: premultiplied (a clear stop's own colour doesn't show on the way to it), in sRGB, their
     /// colours cut to Generic RGB. In Clear and Tinted each is the grey as bright as its light (an SVG's other colours aren't).
     private func stops(_ g: Element, _ opacity: Double, _ reading: Reading) -> [Stop] {
-        let whole: Bool = switch reading { case .shape, .filled, .everything: true; default: false }
+        let whole: Bool = switch reading { case .shape, .filled, .everything, .tone(_, clear: false): true; default: false }
         guard let from = chain(g).first(where: { $0.children.contains { $0.name == "stop" } }) else { return [] }
         var stops: [Stop] = []
         for e in from.children where e.name == "stop" {
@@ -392,6 +423,8 @@ final class SVG: @unchecked Sendable {
         var fill = Paint.color(RGBA(0, 0, 0)), stroke = Paint.none, fillOpacity = 1.0, strokeOpacity = 1.0, evenOdd = false, color = RGBA(0, 0, 0)
         /// Of all the layers around it with an opacity.
         var opacity = 1.0
+        /// How much of it can be seen by all the opacities in the file.
+        var seen = 1.0
         var width = 1.0, cap = CGLineCap.butt, join = CGLineJoin.miter, miter = 4.0, dash: [CGFloat] = [], dashPhase = 0.0
 
         mutating func take(_ e: Element) {

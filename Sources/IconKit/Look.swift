@@ -155,6 +155,9 @@ public enum Look {
     /// The point size of a symbol on an icon of side 1, by the width and the height it has at a point size of 1. (Apple's designers set it by hand
     /// for some 650 symbols. This is close to that and to how the system sizes the others.)
     static func symbolSize(_ w: Double, _ h: Double) -> Double { min(0.66, 0.64 * pow(max(w, h, 0.01), -0.52)) }
+    /// How much of an icon the page of an SVG takes in place of a symbol: with it, what is on the usual pages of icon sets, their margins
+    /// left out, is about as large as Apple's symbols are.
+    static let page = 0.73
     /// An icon changes with its side in points: up to the first and the second its symbol is larger, below the third it has no highlights and is
     /// less translucent.
     static let symbolSteps = [20.0, 26, 48]

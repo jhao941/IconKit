@@ -14,8 +14,8 @@ SwiftUI on Apple platforms and with WebGPU on the web. Use it to show icons
 where the system doesn’t draw them for you, such as in an icon picker, a
 design tool or a web page.
 
-It also makes icons like the ones in the Settings app from an SF Symbol and a color,
-so the settings of your own app can look at home on the system.
+It also makes icons like the ones in the Settings app from a symbol or an SVG file and a
+color, so the settings of your own app can look at home on the system.
 
 ## Features
 
@@ -25,8 +25,8 @@ so the settings of your own app can look at home on the system.
   system’s renderer. In a test of 189 icons at 512 pixels, no icon differs from the
   system’s by more than 1.2 levels out of 255 on average, in the look of iOS 27.
 - **Choose the look.** Draw icons as iOS 27 does, or as iOS 26 does.
-- **Make icons for your settings.** Turn an SF Symbol and a color into an icon like
-  the ones in the Settings app.
+- **Make icons for your settings.** Turn an SF Symbol, a symbol of your own or an SVG
+  file into an icon like the ones in the Settings app.
 - **Animate icons.** Turn the light on the glass, or fade from one appearance to
   another.
 - **Place glass over content.** Draw Clear and Tinted icons over a picture or the
@@ -304,6 +304,74 @@ SymbolIcon("lock", on: .blue, weight: .medium)
 Don’t use these icons as your app’s icon or logo. The license of SF Symbols doesn’t
 allow it.
 
+#### Use your own symbols
+
+For a symbol from an asset catalog (a Symbol Image Set), also pass the bundle that it’s
+in. It gets the same size and position as an SF Symbol, and `weight` works too:
+
+```swift
+SymbolIcon("my.symbol", bundle: .main, on: .orange)
+```
+
+This also works with packages that add symbols to your app, such as
+[SF Giant](https://sfgiant.app). Set it up as its documentation says, and name each symbol
+that you use in your code, so that it’s added to your app. In SF Giant 1.0.0, the names in
+the asset catalog begin with `sfgiant.custom.`:
+
+```swift
+SFGiant.include(.bee.fill)
+SymbolIcon("sfgiant.custom.bee.fill", bundle: .main, on: .orange)
+```
+
+#### Use SVG files
+
+You can also use icons from other sets, if they are SVG files:
+
+```swift
+let folder = Bundle.main.url(forResource: "folder", withExtension: "svg")!
+
+SymbolIcon(svg: folder, on: .cyan)
+```
+
+Add the files to your app’s target as they are, not to an asset catalog.
+
+<p align="center">
+  <img src=".github/images/svg-icons.png" alt="Eight line icons, and the same eight in two tones" width="720">
+</p>
+
+- **Color.** The icon takes only the shapes from the file, not their colors. What’s opaque
+  becomes the first tone. What’s partly transparent becomes a lighter second tone below
+  it, as in many two-tone sets. To make the second tone lighter or stronger, pass
+  `secondaryOpacity`. Sets that tell their tones apart by color instead of opacity show as
+  one tone.
+- **Size.** The page of the file takes up 73% of the icon. With the margins that icon sets
+  usually have, the artwork is then about as large as Apple’s symbols. If a file has no
+  margins, make it smaller with `scale`.
+- **Position.** The page is centered, so the balance that its designer gave the icon stays.
+  To move it, use `offset`.
+- **Weight.** Strokes are as wide as in the file. In a set with a page of 24 units, a
+  width of about 1.5 comes close to the weight Regular of SF Symbols.
+
+With `glass`, you choose which parts of a two-tone icon are glass:
+
+<p align="center">
+  <img src=".github/images/glass.png" alt="Two icons, each with the four kinds of glass" width="720">
+</p>
+
+```swift
+SymbolIcon(svg: folder, on: .cyan, glass: .layered)
+```
+
+- `.combined`: both tones are one piece of glass, with light along its outer edges. This is
+  the default.
+- `.layered`: each tone is a piece of its own.
+- `.primaryOnly`: only the first tone is glass, and the second is flat.
+- `.none`: nothing is glass.
+
+You see the difference in large icons. Below 48 points, icons have no highlights in the look
+of iOS 27, so all four look almost the same. In the look of iOS 26, every layer has its own
+light, so `.combined` looks much like `.layered`.
+
 ### Take an icon apart
 
 `IconStackView` separates the layers of an icon. The camera sets the angle and
@@ -410,7 +478,7 @@ in its six appearances and in the looks of iOS 27 and iOS 26, and take its layer
 apart. You can drag the icon over a photo, turn the light and open your own `.icon`
 documents. They stay on your device.
 
-**App.** The app also makes icons from SF Symbols and lets you compare IconKit’s glass
+**App.** The app also makes icons from SF Symbols and SVG files, and lets you compare IconKit’s glass
 with the system’s. It requires iOS 18, iPadOS 18 or macOS 15, or later.
 
 1. Open `Demo/IconKitDemo.xcodeproj` in Xcode.
@@ -455,7 +523,7 @@ For details, see:
   to shapes first.
 - IconKit’s glass doesn’t work over live content, such as a list that scrolls, or in
   rotated views. Use the system’s glass there.
-- The web version doesn’t have SF Symbols, fades between appearances or the dark line
+- The web version doesn’t have icons for settings, fades between appearances or the dark line
   around glass.
 
 For small differences from the system’s icons, see
@@ -485,6 +553,10 @@ The code in this repository is available under the [MIT License](LICENSE). The
 license doesn’t cover the icons in `web/demo/icons`, including IconKit’s own, or
 the pictures of them in `web/demo` and in this README. Don’t use them in your own
 projects.
+
+The SVG files in `Demo/IconKitDemo/Kubai` are from
+[Kubai Icons](https://github.com/kubai087/kubai-icons), under the MIT License of that
+project. Its notices are in the same folder.
 
 The photos in `web/demo/walls` are from Unsplash and are available under the
 [Unsplash License](https://unsplash.com/license), not the MIT License. They were

@@ -10,14 +10,14 @@
 
 IconKit 用于绘制 Icon Composer 制作的 App 图标。只需提供一个 `.icon` 文件，它就能绘制出带 Liquid Glass 效果的图标，并支持全部六种外观。在 Apple 平台上使用 SwiftUI，在网页上使用 WebGPU。在图标选择器、设计工具或网页等场景中，系统不会代为绘制图标，此时可以使用 IconKit。
 
-它还可以用 SF Symbol 和颜色生成“设置”App 风格的图标，让你的设置页面与系统风格保持一致。
+它还可以用符号或 SVG 文件加上颜色，生成“设置”App 风格的图标，让你的设置页面与系统风格保持一致。
 
 ## 功能
 
 - **支持全部外观。** 直接读取 Icon Composer 保存的文件，绘制全部六种外观。
 - **效果贴近系统。** 玻璃、阴影、混合模式和 HDR 高光都按系统的渲染效果实现。在 512 像素下对比了 189 个图标，在 iOS 27 样式下，每个图标与系统画面的平均差异都不超过 1.2 级（色阶范围 0–255）。
 - **可以选择样式。** 图标可以画成 iOS 27 的样子，也可以画成 iOS 26 的样子。
-- **生成设置图标。** 用 SF Symbol 和颜色生成“设置”App 风格的图标。
+- **生成设置图标。** 用 SF Symbol、自己的符号或 SVG 文件生成“设置”App 风格的图标。
 - **支持动画。** 可以转动玻璃上的光照，也可以在不同外观之间平滑过渡。
 - **在内容上叠加玻璃。** Clear 和 Tinted 图标可以放在图片或系统的 Liquid Glass 上。
 - **拆开图层。** 在 3D 空间中拆开图标的图层，从任意角度查看。
@@ -244,6 +244,59 @@ SymbolIcon("lock", on: .blue, weight: .medium)
 
 请勿将这类图标用作 App 图标或 Logo，SF Symbols 的许可协议不允许这样做。
 
+#### 使用自己的符号
+
+如果符号在 Asset Catalog 里（Symbol Image Set），再传入它所在的 bundle 即可。它的大小和位置与 SF Symbol 一致，`weight` 也同样有效：
+
+```swift
+SymbolIcon("my.symbol", bundle: .main, on: .orange)
+```
+
+[SF Giant](https://sfgiant.app) 这类为 App 添加符号的包也可以这样用。先按照它的文档完成设置，并在代码中写出要用的每个符号，这样符号才会被打包进 App。在 SF Giant 1.0.0 中，Asset Catalog 里的名称以 `sfgiant.custom.` 开头：
+
+```swift
+SFGiant.include(.bee.fill)
+SymbolIcon("sfgiant.custom.bee.fill", bundle: .main, on: .orange)
+```
+
+#### 使用 SVG 文件
+
+其他图标库的图标，只要是 SVG 文件，也可以使用：
+
+```swift
+let folder = Bundle.main.url(forResource: "folder", withExtension: "svg")!
+
+SymbolIcon(svg: folder, on: .cyan)
+```
+
+请把文件直接添加到 App 的 target，不要放进 Asset Catalog。
+
+<p align="center">
+  <img src=".github/images/svg-icons.png" alt="八个线条图标，以及同样八个图标的双色版本" width="720">
+</p>
+
+- **颜色。** 图标只使用文件中的形状，不使用文件中的颜色。不透明的部分是主色调；半透明的部分是较浅的次色调，位于主色调下方，许多双色图标库都是这样制作的。如需调整次色调的深浅，传入 `secondaryOpacity`。如果图标库用不同颜色而不是透明度来区分两种色调，会显示为单色。
+- **大小。** 文件的画布占图标边长的 73%。图标库的画布通常自带留白，这样图形的大小就与 Apple 的符号相近。如果文件没有留白，可以用 `scale` 缩小。
+- **位置。** 画布居中放置，保留设计师原本调好的视觉平衡。如需移动，使用 `offset`。
+- **粗细。** 线条粗细由文件决定。对于画布为 24 单位的图标库，1.5 左右的线宽接近 SF Symbols 的 Regular 字重。
+
+双色图标的哪些部分是玻璃，可以用 `glass` 选择：
+
+<p align="center">
+  <img src=".github/images/glass.png" alt="两个图标分别使用四种玻璃效果的样子" width="720">
+</p>
+
+```swift
+SymbolIcon(svg: folder, on: .cyan, glass: .layered)
+```
+
+- `.combined`：两种色调合为一块玻璃，高光沿着最外面的轮廓。这是默认效果。
+- `.layered`：每种色调各是一块玻璃。
+- `.primaryOnly`：只有主色调是玻璃，次色调是平的。
+- `.none`：没有玻璃。
+
+区别主要体现在大图标上。在 iOS 27 样式中，小于 48 点的图标没有高光，四种效果看起来几乎一样。在 iOS 26 样式中，每个图层都有自己的高光，因此 `.combined` 与 `.layered` 很接近。
+
 ### 拆开图标
 
 `IconStackView` 可以把图标的图层逐层拆开。`camera` 控制观看角度和图层间距，`.flat` 则显示图标未拆开时的样子：
@@ -336,7 +389,7 @@ const drawn = renderer.render(old, canvas.width, { scale: devicePixelRatio })
 
 演示有两个版本：一个是 iPhone、iPad 和 Mac 上的 App，一个是网页。两个版本都可以查看图标的六种外观、在 iOS 27 和 iOS 26 样式之间切换、拆开图层、在照片上拖动图标、转动光照，也能打开你自己的 `.icon` 文件。这些文件只会保留在你的设备上。
 
-**App。** App 版还可以用 SF Symbols 制作图标，并对比 IconKit 和系统的玻璃。需要 iOS 18、iPadOS 18、macOS 15 或更高版本。
+**App。** App 版还可以用 SF Symbols 和 SVG 文件制作图标，并对比 IconKit 和系统的玻璃。需要 iOS 18、iPadOS 18、macOS 15 或更高版本。
 
 1. 用 Xcode 打开 `Demo/IconKitDemo.xcodeproj`。
 2. 选择你的 Mac、模拟器或真机，然后点击 Run。使用真机运行时，需要先在 Signing & Capabilities 中选择你的开发团队，并填写一个自己的 Bundle Identifier。
@@ -365,7 +418,7 @@ node tools/serve.mjs
 - 图标有 iOS 27（macOS 27）和 iOS 26 两种样式，形状固定为 iOS 图标的形状。针对单个平台或从右到左语言的设置会被忽略。
 - 不支持 SVG 文件中的文字、图案、滤镜和标记（marker），需要先把它们转换成形状。
 - IconKit 的玻璃不能叠加在实时变化的内容上（例如滚动的列表），也不支持旋转的视图。遇到这些情况，请改用系统的玻璃。
-- 网页版不支持 SF Symbols，没有外观之间的过渡，也没有玻璃外圈的暗线。
+- 网页版不支持设置图标，没有外观之间的过渡，也没有玻璃外圈的暗线。
 
 与系统图标的细微差别，请参阅 [Known differences](docs/Measurements.md#known-differences)（英文）。
 
@@ -384,5 +437,7 @@ Apple、iOS、iPadOS、Mac、macOS、Metal、Safari、SwiftUI、watchOS 和 Xcod
 ## 许可证
 
 本仓库的代码采用 [MIT 许可证](LICENSE)。`web/demo/icons` 中的图标（包括 IconKit 自己的图标），以及 `web/demo` 和本 README 中的图标图片不在授权范围内，请勿用于你自己的项目。
+
+`Demo/IconKitDemo/Kubai` 中的 SVG 文件来自 [Kubai Icons](https://github.com/kubai087/kubai-icons)，采用该项目的 MIT 许可证，相关声明放在同一个文件夹中。
 
 `web/demo/walls` 中的照片来自 Unsplash，采用 [Unsplash 许可证](https://unsplash.com/license)，不适用 MIT 许可证。作者是 [Marek Piwnicki](https://unsplash.com/photos/fTUiG6S_YSA)、[Eugene Golovesov](https://unsplash.com/photos/PY3K_L7O4sI)、[David Marquez](https://unsplash.com/photos/CgzXeZtdv2E) 和 [Universtock](https://unsplash.com/photos/spmU0phaFDc)。
