@@ -6,8 +6,8 @@ public enum Appearance: String, CaseIterable, Sendable {
 
     /// Clear or Tinted: drawn in greys.
     public var isMono: Bool { self != .light && self != .dark }
-    /// What icon.json calls it.
-    var key: String { isMono ? "tinted" : rawValue }
+    /// What icon.json calls it. (Default is "light" there.)
+    var key: String { isMono ? "tinted" : self == .dark ? "dark" : "light" }
 }
 
 /// The look an icon is drawn in: Apple gave its icons a new one with iOS 27 and macOS 27.

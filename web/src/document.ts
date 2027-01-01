@@ -96,6 +96,9 @@ const list = (v: unknown) => Array.isArray(v) ? v.filter(x => object(x)) as Json
 const number = (v: unknown) => typeof v === 'number' ? v : undefined
 const truth = (v: unknown) => typeof v === 'boolean' ? v : typeof v === 'number' ? v !== 0 : undefined
 
+/** What icon.json calls an appearance. (Default is "light" there.) */
+const keyOf = (a: Appearance) => isMono(a) ? 'tinted' : a === 'dark' ? 'dark' : 'light'
+
 /** An object's values in one appearance: its own, else the one without an appearance, else the plain key. */
 class Values {
   readonly ownDark = new Set<string>()
@@ -163,7 +166,7 @@ function group(o: Json, a: string): Group {
  * there. Else only the edges of the glass and the shadow go by it. If not said, the file is drawn as it is.
  */
 export async function read(file: IconFile, appearance: Appearance, { generation = 27, matching = 'home-screen', fillsShapes = false }: { generation?: Generation; matching?: IconPlace; fillsShapes?: boolean } = {}): Promise<IconDocument> {
-  const root = object(file.json) ?? {}, key = isMono(appearance) ? 'tinted' : appearance, r = new Values(root, key), f = r.get('fill'), own = f === undefined ? undefined : fill(f)
+  const root = object(file.json) ?? {}, key = keyOf(appearance), r = new Values(root, key), f = r.get('fill'), own = f === undefined ? undefined : fill(f)
   const automatic = own?.kind === 'artwork' || own?.kind === 'none'
   const doc: IconDocument = { appearance, generation, matching, background: automatic ? { kind: 'light' } : own ?? { kind: 'solid', color: rgba(1, 1, 1) }, groups: list(root['groups']).reverse().map(g => group(g, key)) }
   await Promise.all(doc.groups.flatMap(g => g.layers).map(async l => { if (l.image !== undefined) { const p = await file.picture(l.image); if (p) l.picture = p } }))
