@@ -89,6 +89,11 @@ changes at 256, 60 and 25 pixels. It depends on the number of pixels, not
 points: 60 points at 3× give the same picture as 180 points at 1×. This was
 measured on exported pictures, not on the Home Screen.
 
+**Values for one appearance.** In `icon.json`, a list such as `fill-specializations`
+can hold a value for `light`, `dark` and `tinted`. `light` is the Default appearance,
+and `tinted` is Clear and Tinted. The value without an appearance is for those that
+have none of their own.
+
 **Blend modes.** All ten modes of Icon Composer were checked with charts of 64 colors,
 for layers and for groups. Beyond the usual formulas:
 
